@@ -28,7 +28,7 @@ const context = vm.createContext({
     'capital-rules', 'board-renderer']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
-    ({ state: gameState, getFogVisibility, getVisiblePiece, getVisibleMovements,
+    ({ state: gameState, getFogVisibility, getVisiblePiece, getVisibleMovements, hasNearbyBishop,
        isPubliclyVisiblePiece, getPlanArrowKind, getValidMovesForPiece,
        renderBoard, createUnit, resolvePrisonerPlans, processRetreatsAtRoundStart,
        registerSiegeStarts, applySiegeRoundProgress, getUnitResourceStore,
@@ -188,6 +188,59 @@ state.board[7][7] = null;
 assert.equal(api.getVisiblePiece(8, 8, 1), null, 'Sight is lost when the scout disappears');
 
 reset();
+state.board[6][6] = piece(1, 'p', 'b');
+for (const [dr, dc] of [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]]) {
+    assert(api.hasNearbyBishop(6 + dr, 6 + dc, 1), 'Adjacent bishops inspect in every direction');
+    assert(api.hasNearbyBishop(6 + 2 * dr, 6 + 2 * dc, 1), 'Bishops inspect two squares in straight lines');
+    state.board[6 + dr][6 + dc] = piece(2, 'n');
+    assert(!api.hasNearbyBishop(6 + 2 * dr, 6 + 2 * dc, 1), 'Any intermediate stack blocks inspection');
+    state.board[6 + dr][6 + dc] = null;
+}
+assert(!api.hasNearbyBishop(8, 7, 1), 'Non-aligned squares are outside inspection range');
+assert(!api.hasNearbyBishop(9, 6, 1), 'Inspection range is limited to two squares');
+assert(!api.hasNearbyBishop(6, 7, 2), 'Another player cannot use this bishop');
+state.board[6][6].contents[1].prisonerOf = 1;
+assert(!api.hasNearbyBishop(6, 7, 1), 'A captive bishop cannot inspect');
+state.board[6][6].contents[1].prisonerOf = null;
+state.board[6][7] = piece(2, 'r', 'p');
+state.biomes[6][7] = 'forest';
+assert.equal(api.getVisiblePiece(6, 7, 1), state.board[6][7],
+    'An adjacent bishop detects a forest castle and its garrison');
+assert.equal(api.getVisiblePiece(6, 7, 2), state.board[6][7], 'The owner still sees its own castle');
+state.board[6][7] = piece(2, 'n', 'q');
+assert.equal(api.getVisiblePiece(6, 7, 1), state.board[6][7],
+    'An adjacent bishop detects a forest stack');
+state.board[6][8] = piece(2, 'n');
+state.biomes[6][8] = 'forest';
+assert.equal(api.getVisiblePiece(6, 8, 1), null, 'Bishops do not detect forest troops two squares away');
+state.board[6][6] = null;
+assert.equal(api.getVisiblePiece(6, 7, 1), null, 'Detection ends when the bishop leaves');
+
+reset();
+state.board[6][5] = piece(1, 'n');
+state.board[6][6] = piece(2, 'n', 'q', 'p');
+Object.assign(state.board[6][6].contents[0], { routedStacks: 1, routedUntilRound: 4 });
+Object.assign(state.board[6][6].contents[1], { mercenaryCompany: 'A', mercenaryExpiresRound: 5 });
+Object.assign(state.board[6][6].contents[2], { prisonerOf: 2, originalPlayer: 1 });
+api.renderBoard();
+let enemySquare = boardEl.children[6 * 16 + 6];
+for (const unit of state.board[6][6].contents) {
+    assert(!JSON.stringify(enemySquare).includes(unit.name),
+        'Other players unit names are not exposed by hover or badges without a bishop');
+}
+state.board[5][6] = piece(1, 'b');
+api.renderBoard();
+enemySquare = boardEl.children[6 * 16 + 6];
+for (const unit of state.board[6][6].contents) {
+    assert(JSON.stringify(enemySquare).includes(unit.name), 'Eligible inspection restores unit names');
+}
+state.board[5][6] = null;
+state.phase = 'GAME_OVER';
+api.renderBoard();
+assert(JSON.stringify(boardEl.children[6 * 16 + 6]).includes(state.board[6][6].contents[1].name),
+    'Game over still reveals all unit names');
+
+reset();
 state.board[0][0] = piece(1, 'r');
 state.board[15][15] = piece(2, 'r', 'p', 'b', 'q');
 const garrison = state.board[15][15];
@@ -257,6 +310,8 @@ assert.equal(api.getVisibleMovements([movement], 1).length, 0,
 state.board[5][5] = piece(1, 'b');
 assert.equal(api.getVisibleMovements([movement], 1).length, 1);
 state.biomes[6][6] = 'forest';
+assert.equal(api.getVisibleMovements([movement], 1).length, 1, 'Adjacent bishops reveal forest movement');
+state.board[5][5] = piece(1, 'n');
 assert.equal(api.getVisibleMovements([movement], 1).length, 0, 'Forest animation hiding is preserved');
 assert.equal(api.getVisibleMovements([movement], 2).length, 1, 'Own forest movement is visible');
 state.biomes[6][6] = 'plains';

@@ -69,7 +69,7 @@
                         </div>
                     </div>
                     <div class="plan-actions">
-                        <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the mission cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new missions at the end of each cycle">
+                        <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the mission cycle; province food decreases after rounds 4, 8, and 12; mercenary purchase opportunities on rounds 3, 6, 9, and 12 in multiplayer; purchases available every round during planning; new missions at the end of each cycle">
                             <svg class="plan-action-icon round-clock-face" viewBox="0 0 100 100" aria-hidden="true">
                                 <defs>
                                     <path id="round-clock-slice-shape" d="M50 50 L50 8 A42 42 0 0 1 71 13.627 Z"></path>
@@ -77,6 +77,11 @@
                                         <path d="M11 3c2 1 3 1 5 0s3 1 5 0l-2 6c5 2 8 6 8 12v5c0 2-1 3-3 3H8c-2 0-3-1-3-3v-5c0-6 3-10 8-12z" fill="#a77c5e" stroke="#422006" stroke-width="1.8"></path>
                                         <path d="M12 9h8M16 13v11m0-7c-2 0-3-1-3-3m3 6c-2 0-3-1-3-3m3 1c2 0 3-1 3-3m-3 6c2 0 3-1 3-3" fill="none" stroke="#422006" stroke-width="1.8" stroke-linecap="round"></path>
                                         <path d="M25 5v9m-4-4 4 4 4-4" fill="none" stroke="#fef08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                                    </symbol>
+                                    <symbol id="round-clock-mercenary" viewBox="0 0 32 32">
+                                        <path d="M5 26 24 7l4-3-1 6L8 29m-4-9 9 9" fill="none" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
+                                        <circle cx="23" cy="23" r="7" fill="#eab308" stroke="#854d0e" stroke-width="2"></circle>
+                                        <path d="M23 19v8m-2-6h4m-4 4h4" fill="none" stroke="#713f12" stroke-width="1.5"></path>
                                     </symbol>
                                 </defs>
                                 <g id="round-clock-slices">
@@ -96,7 +101,13 @@
                                 <g class="round-clock-food-markers">
                                     <use href="#round-clock-food-decrease" x="76.9" y="53.9" width="9" height="9"></use>
                                     <use href="#round-clock-food-decrease" x="24.6" y="70.8" width="9" height="9"></use>
-                                    <use href="#round-clock-food-decrease" x="37.1" y="14.1" width="9" height="9"></use>
+                                    <use href="#round-clock-food-decrease" x="33.5" y="16.5" width="9" height="9"></use>
+                                </g>
+                                <g class="round-clock-mercenary-markers">
+                                    <use href="#round-clock-mercenary" x="76.4" y="37.2" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="53.8" y="76.4" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="14.6" y="53.8" width="9" height="9"></use>
+                                    <use href="#round-clock-mercenary" x="41.5" y="9.5" width="9" height="9"></use>
                                 </g>
                                 <g class="round-clock-markers">
                                     <text x="45.6" y="33.6">📜</text>
@@ -186,7 +197,7 @@
                     <button id="btn-sally-out" class="btn btn-amber" hidden>⚔️ Sally Out</button>
                     <div id="piece-tooltip-units" class="piece-tooltip-units"></div>
                     <div id="castle-recruit-options" class="castle-recruit-options hidden"></div>
-                    <div class="piece-tooltip-selection">
+                    <div id="piece-tooltip-selection" class="piece-tooltip-selection">
                         <span id="piece-tooltip-count" role="status" aria-live="polite">0 selected</span>
                         <button id="btn-choose-destination" class="btn btn-amber" type="button" aria-label="Choose destination" title="Choose destination" disabled><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 8l6 8M9 8l-6 8M12 12h10m-3-3 3 3-3 3"/><circle cx="27" cy="12" r="3"/></svg></button>
                     </div>
@@ -424,6 +435,14 @@
                         <div id="mp-map-preview" class="map-preview-grid" role="img" aria-label="Map preview"></div>
                         <div id="mp-map-preview-status" class="mp-status" aria-live="polite">Generate a map to preview the starting layout.</div>
                     </div>
+                    <label class="mp-field" for="mp-starting-province-count">Starting provinces per player (except custom placement)
+                        <select id="mp-starting-province-count">
+                            <option value="1" selected>1 (default)</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                        </select>
+                    </label>
                     <label class="mp-field" for="mp-starting-army">Starting army
                         <select id="mp-starting-army">
                             <option value="default" selected>Default: 2 Pawns, 1 Horse, 1 Bishop, 1 King, 1 Queen, 1 Tower</option>
@@ -542,6 +561,14 @@
                     <div id="map-preview" class="map-preview-grid" role="img" aria-label="Map preview"></div>
                     <div id="map-preview-status" class="mp-status" aria-live="polite">Generate a map to preview the starting layout.</div>
                 </div>
+                <label class="mp-field" for="starting-province-count">Starting provinces per player (except custom placement)
+                    <select id="starting-province-count">
+                        <option value="1" selected>1 (default)</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                    </select>
+                </label>
                 <label class="mp-field" for="starting-army">Starting army
                     <select id="starting-army">
                         <option value="default" selected>Default: 2 Pawns, 1 Horse, 1 Bishop, 1 King, 1 Queen, 1 Tower</option>
@@ -574,7 +601,7 @@
         <div class="modal-card custom-setup-card">
             <div class="modal-header"><h3>Gentleman's Agreement</h3></div>
             <div class="modal-body">
-                <p>Choose an unclaimed province. Click it again to deselect, or choose another.
+                <p>Choose your unclaimed starting provinces. The first is your capital. Click a selected province again to deselect it.
                     Terrain and resources stay unchanged, including resources in chosen capitals.</p>
                 <div id="starting-position-players" class="player-selection-list"></div>
                 <div id="starting-position-board" class="map-preview-grid starting-position-grid"
@@ -738,6 +765,8 @@
     <script src="js/setup-utils.js"></script>
     <script src="js/board-utils.js"></script>
     <script src="js/resource-purchases.js"></script>
+    <script src="js/mercenaries.js"></script>
+    <script src="js/mercenary-ui.js"></script>
     <script src="js/capital-rules.js"></script>
     <script src="js/battle-rules.js"></script>
     <script src="js/combat-log.js"></script>

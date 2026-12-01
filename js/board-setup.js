@@ -116,7 +116,7 @@ function generateBiomes(board, random = Math.random) {
 // Place each player's selected roster in one castle in their starting province.
 function generatePlayerPieces(playerIdx, random = Math.random, board = gameState.board,
     boardSize = gameState.boardSize, progressionMode = gameState.progressionMode,
-    province = [0, 3, 15, 12][playerIdx], startingArmy = gameState.startingArmy) {
+    province = [0, 3, 15, 12][playerIdx], startingArmy = gameState.startingArmy, extra = false) {
     const provinceRow = Math.floor(province / 4);
     const provinceColumn = province % 4;
     const minRow = Math.floor(provinceRow * boardSize / 4);
@@ -138,7 +138,23 @@ function generatePlayerPieces(playerIdx, random = Math.random, board = gameState
     }
 
     const [r, c] = coords[0];
-    board[r][c] = createPlayerCastle(playerIdx, random, progressionMode, startingArmy);
+    board[r][c] = extra
+        ? createStartingProvinceCastle(playerIdx, province, random, progressionMode)
+        : createPlayerCastle(playerIdx, random, progressionMode, startingArmy);
+}
+
+function createStartingProvinceCastle(playerIdx, province, random, progressionMode) {
+    const pieceId = `p${playerIdx + 1}_province_${province}`;
+    const type = random() < 0.5 ? 'n' : 'p';
+    return {
+        id: pieceId,
+        player: playerIdx + 1,
+        type: 'r',
+        contents: ['r', type].map((unitType, index) => createUnit(
+            playerIdx + 1, unitType, `${pieceId}::unit::${index}`,
+            `${PLAYER_CODES[playerIdx]}${unitType}_province_${province + 1}`,
+            randomLevel(random, progressionMode), randomLevel(random, progressionMode)))
+    };
 }
 
 function createPlayerCastle(playerIdx, random, progressionMode, startingArmy = gameState.startingArmy) {
@@ -333,7 +349,11 @@ function positionProvinceResources(resources, biomes, random, generatedBoard = n
 function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     progressionMode = gameState.progressionMode, resourceMode = gameState.resourceMode,
     resourceBalance = gameState.resourceBalance, resourceCapitals = gameState.resourceCapitals,
-    customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy) {
+    customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy,
+    startingProvinceCount = gameState.startingProvinceCount) {
+    if (!Number.isInteger(startingProvinceCount) || startingProvinceCount < 1 || startingProvinceCount > 4) {
+        throw new Error('Starting provinces must be a whole number from 1 to 4.');
+    }
     resourceCapitals = resourceMode === '16' || resourceCapitals;
     const random = createSeededRandom(seed);
     const board = customBoard
@@ -353,20 +373,40 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
                     startingPosition === 'random' ? provinces[p] : undefined, startingArmy);
             }
         }
+        for (let p = 0; p < 4; p++) {
+            if (!activePlayers[p] || startingPosition === 'agreement') continue;
+            const corner = [0, 3, 15, 12][p];
+            const adjacent = [corner + (p < 2 ? 4 : -4),
+                corner + (p === 0 || p === 3 ? 1 : -1),
+                corner + (p < 2 ? 4 : -4) + (p === 0 || p === 3 ? 1 : -1)];
+            for (let i = 0; i < startingProvinceCount - 1; i++) {
+                const province = startingPosition === 'random'
+                    ? provinces[4 + p * (startingProvinceCount - 1) + i]
+                    : adjacent.splice(Math.floor(random() * adjacent.length), 1)[0];
+                generatePlayerPieces(p, random, board, boardSize, progressionMode,
+                    province, startingArmy, true);
+            }
+        }
         generateRebelPieces(random, board, boardSize);
     }
-    board.forEach((row, r) => row.forEach((piece, c) => {
-        if (!isTowerPiece(piece)) return;
-        const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]]
-            .filter(([dr, dc]) => r + dr >= 0 && r + dr < boardSize &&
-                c + dc >= 0 && c + dc < boardSize);
-        const gate = directions[Math.floor(random() * directions.length)];
-        getPieceContents(piece).filter(unit => getUnitType(unit) === 'r')
-            .forEach(tower => { tower.gate = gate; });
-    }));
     if (customMap && !isValidCustomMap(customMap, boardSize)) {
         throw new Error('Invalid custom map.');
     }
+    board.forEach((row, r) => row.forEach((piece, c) => {
+        if (!isTowerPiece(piece)) return;
+        const province = getProvinceIndex(r, c, boardSize);
+        const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]]
+            .filter(([dr, dc]) => r + dr >= 0 && r + dr < boardSize &&
+                c + dc >= 0 && c + dc < boardSize &&
+                getProvinceIndex(r + dr, c + dc, boardSize) === province &&
+                (!customMap || customMap.biomes[r + dr][c + dc] !== 'mountain'));
+        const gate = directions.length ? directions[Math.floor(random() * directions.length)] : null;
+        getPieceContents(piece).filter(unit => getUnitType(unit) === 'r')
+            .forEach(tower => {
+                if (gate) tower.gate = [...gate];
+                else delete tower.gate;
+            });
+    }));
     const biomes = customMap ? cloneSetupBoard(customMap.biomes) : generateBiomes(board, random);
     const provinceResources = customMap ? cloneSetupBoard(customMap.provinceResources)
         : positionProvinceResources(
@@ -385,6 +425,17 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     return { board, biomes, resourceMode, resourceBalance, resourceCapitals, provinceResources };
 }
 
+function getInvalidCastleGateMessage(board) {
+    for (let r = 0; r < board.length; r++) {
+        for (let c = 0; c < board[r].length; c++) {
+            if (isTowerPiece(board[r][c]) && !getTowerGate(board[r][c])) {
+                return `Castle at row ${r + 1}, column ${c + 1} needs an adjacent non-mountain square in its province for its gate.`;
+            }
+        }
+    }
+    return '';
+}
+
 function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = null, customMap = null) {
     if (!customBoard && !BOARD_SIZES.includes(boardSize)) {
         throw new Error(`Unsupported board size: ${boardSize}`);
@@ -394,13 +445,17 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
     const starting = createStartingBoard(
         gameState.activePlayers, gameState.boardSize, gameState.mapSeed, customBoard,
         gameState.progressionMode, gameState.resourceMode, gameState.resourceBalance,
-        gameState.resourceCapitals, customMap, gameState.startingPosition, gameState.startingArmy);
+        gameState.resourceCapitals, customMap, gameState.startingPosition, gameState.startingArmy,
+        gameState.startingProvinceCount);
+    const gateError = getInvalidCastleGateMessage(starting.board);
+    if (gateError) throw new Error(gateError);
     gameState.board = starting.board;
     gameState.biomes = starting.biomes;
     gameState.provinceResources = starting.provinceResources;
     gameState.resourceCapitals = starting.resourceCapitals;
     gameState.resources = createResourceStockpiles();
     gameState.luckyCards = [[], [], [], []];
+    gameState.objectiveIntel = [[], [], [], []];
     gameState.nextLuckyCardId = 1;
     gameState.immobilizedUntilRound = [0, 0, 0, 0];
     gameState.forceMarch = [[], [], [], []];

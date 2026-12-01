@@ -57,10 +57,30 @@ function getFogVisibility(viewer = null) {
     return visible;
 }
 
+function hasNearbyBishop(r, c, player, maxDistance = 2) {
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            for (let distance = 1; distance <= maxDistance; distance++) {
+                const row = r + dr * distance;
+                const column = c + dc * distance;
+                if (row < 0 || column < 0 || row >= gameState.boardSize || column >= gameState.boardSize) break;
+                const pieces = getPiecesAt(row, column);
+                if (pieces.some(piece => piece.player === player &&
+                    getCombatContents(piece).some(unit => getUnitType(unit) === 'b'))) return true;
+                if (pieces.length) break;
+            }
+        }
+    }
+    return false;
+}
+
 function isConcealedPiece(piece, r, c, viewer = null, visibility = getFogVisibility(viewer)) {
+    const player = viewer ?? gameState.turnIndex + 1;
     return Boolean(piece && !arePlayersFriendly(piece.player, viewer ?? gameState.turnIndex + 1) &&
         gameState.phase !== 'GAME_OVER' &&
-        (!visibility[r][c] || (piece.player !== REBEL_PLAYER_ID && getBiome(r, c) === 'forest')));
+        (!visibility[r][c] || (piece.player !== REBEL_PLAYER_ID && getBiome(r, c) === 'forest' &&
+            !hasNearbyBishop(r, c, player, 1))));
 }
 
 function getVisiblePiece(r, c, viewer = null, visibility = getFogVisibility(viewer)) {

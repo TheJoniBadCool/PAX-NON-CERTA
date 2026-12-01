@@ -51,7 +51,7 @@ const context = vm.createContext({
     'constants', 'models', 'game-state', 'planning-timer', 'diplomacy-rules', 'setup-utils', 'board-utils',
     'capital-rules', 'battle-rules',
     'siege-rules', 'movement-rules', 'planning-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'mission-rules',
-    'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'status-ui',
+    'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'mercenaries', 'status-ui',
     'province-food', 'allied-resolution', 'path-planning', 'game'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.animatePlannedMovements = async () => {};
@@ -224,15 +224,19 @@ async function run() {
                 assert.equal(objectives.length, 0);
                 return;
             }
-            assert.equal(objectives.length, 3);
+            assert.equal(objectives.length, 6);
             generatedCounts.add(objectives.length);
-            if (new Set(objectives.map(objective => objective.kind)).size < objectives.length) sawRepeatedKind = true;
-            assert(objectives.filter(objective => objective.kind === 'defendor').length <= 1,
+            const randomObjectives = objectives.slice(0, 3);
+            const penalties = objectives.slice(3);
+            if (new Set(randomObjectives.map(objective => objective.kind)).size < randomObjectives.length) {
+                sawRepeatedKind = true;
+            }
+            assert(randomObjectives.filter(objective => objective.kind === 'defendor').length <= 1,
                 'Defendor cannot repeat');
-            assert(!(objectives.some(objective => objective.kind === 'pacifist') &&
-                objectives.some(objective => objective.kind === 'homewrecker')),
+            assert(!(randomObjectives.some(objective => objective.kind === 'pacifist') &&
+                randomObjectives.some(objective => objective.kind === 'homewrecker')),
             'Pacifist and Homewrecker cannot be assigned to the same player');
-            objectives.forEach(objective => {
+            randomObjectives.forEach(objective => {
                 generatedKinds.add(objective.kind);
                 generatedPoints.add(Math.abs(objective.points));
                 assert(Math.abs(objective.points) >= 2 && Math.abs(objective.points) <= 6);
@@ -250,6 +254,12 @@ async function run() {
                     assert.notEqual(objective.targetPlayer, index + 1);
                     assert(state.activePlayers[objective.targetPlayer - 1]);
                 }
+                if (objective.kind === 'monopolist') {
+                    assert.equal(objective.resourceTypes.length, 2);
+                    assert.equal(new Set(objective.resourceTypes).size, 2,
+                        'Monopolist assigns two distinct resource types');
+                    assert.match(objective.label, / and .* production sites$/);
+                }
                 if (objective.kind === 'plotter') {
                     assert.notEqual(objective.targetPlayer, index + 1);
                     assert(state.activePlayers[objective.targetPlayer - 1]);
@@ -258,12 +268,17 @@ async function run() {
                     assert.match(api.getObjectiveLabel(objective, index + 1), /Plotter: .*King and Queen/);
                 }
             });
+            assert.deepEqual(Array.from(penalties, objective => objective.kind), [
+                'royal-death-penalty', 'royal-death-penalty', 'capital-loss-penalty'
+            ]);
+            assert(penalties.every(objective => objective.points === -5 && !objective.completed),
+                'All permanent penalties start incomplete at -5 points');
             assert.equal(state.scores[index], objectives.reduce((sum, objective) =>
                 sum + (objective.completed ? objective.points : 0), 0));
         });
     }
     context.Math.random = Math.random;
-    assert.deepEqual([...generatedCounts], [3]);
+    assert.deepEqual([...generatedCounts], [6]);
     assert.deepEqual([...generatedPoints].sort(), [2, 3, 4, 5, 6]);
     assert(sawRepeatedKind, 'Objective kinds can be repeated');
     for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
@@ -330,6 +345,45 @@ async function run() {
     state.board[4][0].contents.push({ ...plotterQueenUnit, player: 2 });
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'A living, uncaptured target royal revokes Plotter points');
+
+    start();
+    api.initializeObjectives();
+    for (const index of [0, 1]) {
+        const penalties = state.objectives[index].filter(objective =>
+            objective.kind.endsWith('-penalty'));
+        assert.equal(penalties.length, 3, 'Every active player gets all three permanent penalties');
+        assert(penalties.every(objective => objective.points === -5 && !objective.completed),
+            'Penalties begin incomplete and are each worth -5');
+    }
+    const ownPenalties = state.objectives[0].filter(objective =>
+        objective.kind.endsWith('-penalty'));
+    state.objectives = [ownPenalties, [], [], []];
+    const ownKing = state.board.flat().find(piece =>
+        piece?.contents.some(unit => unit.player === 1 && unit.type === 'k'));
+    const kingUnitToLose = ownKing.contents.find(unit => unit.player === 1 && unit.type === 'k');
+    ownKing.contents = ownKing.contents.filter(unit => unit !== kingUnitToLose);
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], -5, 'Losing any starting King applies one permanent penalty');
+    const ownQueen = state.board.flat().find(piece =>
+        piece?.contents.some(unit => unit.player === 1 && unit.type === 'q'));
+    const queenUnitToLose = ownQueen.contents.find(unit => unit.player === 1 && unit.type === 'q');
+    ownQueen.contents = ownQueen.contents.filter(unit => unit !== queenUnitToLose);
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], -10, 'Losing the starting Queen applies its separate penalty');
+    ownKing.contents.push(kingUnitToLose);
+    ownQueen.contents.push(queenUnitToLose);
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], -10, 'Royal death penalties remain after the units are restored');
+
+    start();
+    api.initializeObjectives();
+    const capitalPenalty = state.objectives[0].find(objective =>
+        objective.kind === 'capital-loss-penalty');
+    state.objectives = [[capitalPenalty], [], [], []];
+    api.recordDefendorCastleLoss(1, capitalPenalty.castleId);
+    api.updateObjectiveScores();
+    assert.equal(state.scores[0], -5,
+        'The capital loss penalty remains even if the capital is recaptured before scoring');
 
     start();
     removeType(2, 'q');
@@ -550,7 +604,7 @@ async function run() {
     state.provinceResources = Array(16).fill(null);
     context.Math.random = () => 0.15;
     api.initializeObjectives();
-    assert(state.objectives[0].every(objective => objective.kind === 'monopolist'),
+    assert(state.objectives[0].slice(0, 3).every(objective => objective.kind === 'monopolist'),
         'Monopolist remains assignable when the map has no resource sites');
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'A monopoly with no matching sites cannot be completed');
@@ -561,11 +615,12 @@ async function run() {
         { kind: 'expansionist', points: 2 },
         { kind: 'army', points: 4 },
         { kind: 'richest', points: 5 },
-        { kind: 'monopolist', resourceType: 'gold', points: 6 }
+        { kind: 'monopolist', resourceTypes: ['gold', 'wood'], points: 6 }
     ], [], [], []];
     state.provinceResources = Array(16).fill(null);
     state.provinceResources[0] = [{ type: 'gold', productionChance: 100 }];
     state.provinceResources[4] = [{ type: 'gold', productionChance: 0 }];
+    state.provinceResources[0].push({ type: 'wood', productionChance: 100 });
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'Ties, zero gold, and split production do not score');
     const enemyCastle = state.board[4][0].contents[0].castleId;
@@ -603,9 +658,11 @@ async function run() {
     state.provinceResources = Array(16).fill(null);
     state.provinceResources[0] = [{ type: 'gold', productionChance: 100 }];
     state.provinceResources[4] = [{ type: 'wood', productionChance: 100 }];
+    state.provinceResources[0].push({ type: 'metal', productionChance: 100 });
+    state.provinceResources[4].push({ type: 'stone', productionChance: 100 });
     state.objectives = [
-        [{ kind: 'monopolist', resourceType: 'gold', points: 2 }],
-        [{ kind: 'monopolist', resourceType: 'wood', points: 3 }],
+        [{ kind: 'monopolist', resourceTypes: ['gold', 'metal'], points: 2 }],
+        [{ kind: 'monopolist', resourceTypes: ['wood', 'stone'], points: 3 }],
         [], []
     ];
     api.updateObjectiveScores();
@@ -816,7 +873,7 @@ async function run() {
     start();
     state.objectives[0] = [
         { kind: 'richest', label: 'Richest: have the largest gold stockpile', points: 2, completed: false },
-        { kind: 'monopolist', label: 'Monopolist: control all gold production sites', points: 3, completed: false },
+        { kind: 'monopolist', label: 'Monopolist: control all Gold and Wood production sites', points: 3, completed: false },
         { kind: 'army', label: 'Powerful: have the most living combat units', points: 4, completed: false }
     ];
     state.objectives[1] = [

@@ -55,6 +55,15 @@ function isPrisoner(unit) {
     return Boolean(unit.prisonerOf);
 }
 
+function isMercenary(unit) {
+    return Boolean(unit.mercenaryCompany);
+}
+
+function mercenaryBadge(unit) {
+    return isMercenary(unit)
+        ? '<span class="mercenary-badge" title="Mercenary" aria-label="Mercenary gold coin">$</span>' : '';
+}
+
 function getCombatContents(piece) {
     return getPieceContents(piece).filter(unit => !isPrisoner(unit));
 }
@@ -115,11 +124,13 @@ function getPlannedPieceContents(piece, plans = gameState.plans[piece.player - 1
 }
 
 function getUnitLevel(unit, attribute) {
+    if (isMercenary(unit) && ['experience', 'armour'].includes(attribute)) return 0;
     return Math.max(0, Math.min(3, Number(unit[attribute]) || 0));
 }
 
 function getUnitStats(unit) {
     if (isPrisoner(unit)) return `Prisoner of P${unit.prisonerOf} · originally P${unit.originalPlayer} · cannot fight`;
+    if (isMercenary(unit)) return `Mercenary · ${Math.max(0, unit.mercenaryExpiresRound - gameState.round)} turns remaining · no XP or armour${getRoutedStats(unit) ? ` · ${getRoutedStats(unit)}` : ''}`;
     const routed = getRoutedStats(unit);
     const castle = getUnitType(unit) === 'r' && unit.castleUpgradeLevel
         ? ` · Castle level ${getCastleUpgradeLevel({ contents: [unit] })}` : '';

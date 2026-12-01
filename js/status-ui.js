@@ -7,7 +7,7 @@ function renderRetreatTable() {
             ? entries.map(entry => `
                 <div class="retreat-entry">
                     <span class="retreat-units">${entry.contents.map(unit =>
-                        `<span class="retreat-unit ${player.class}" title="${escapeHtml(`${getUnitName(unit)}${getRoutedStacks(unit) ? ` · ${getRoutedStats(unit, entry.reentryRound)} after return` : ''}`)}">${PIECE_SVGS[getUnitType(unit)]}<span class="retreat-timer">(${Math.max(entry.reentryRound - gameState.round, 0)})</span></span>`
+                        `<span class="retreat-unit ${player.class}" title="${escapeHtml(`${getUnitName(unit)}${isMercenary(unit) ? ` · ${getUnitStats(unit)}` : ''}${getRoutedStacks(unit) ? ` · ${getRoutedStats(unit, entry.reentryRound)} after return` : ''}`)}">${PIECE_SVGS[getUnitType(unit)]}${mercenaryBadge(unit)}<span class="retreat-timer">(${Math.max(entry.reentryRound - gameState.round, 0)})</span></span>`
                     ).join('')}</span>
                 </div>
             `).join('')
@@ -86,7 +86,7 @@ function updateRoundDisplay() {
     const productionInterval = getResourceProductionInterval();
     const roundsUntilProduction = productionInterval - completedRounds % productionInterval;
     const roundLabel = roundsUntilProduction === 1 ? 'round' : 'rounds';
-    const description = `Round clock: round ${cycleProgress} of ${interval} in the mission cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new missions at the end of each cycle; resource production in ${roundsUntilProduction} ${roundLabel}`;
+    const description = `Round clock: round ${cycleProgress} of ${interval} in the mission cycle; province food decreases after rounds 4, 8, and 12; mercenary purchase opportunities on rounds 3, 6, 9, and 12 in multiplayer; purchases available every round during planning; new missions at the end of each cycle; resource production in ${roundsUntilProduction} ${roundLabel}`;
     document.querySelectorAll('#round-clock-slices .round-clock-slice').forEach((slice, index) => {
         slice.classList.toggle('filled', index < cycleProgress);
     });
@@ -192,7 +192,7 @@ function renderLuckyCards(player, visible) {
         const targets = card.type === 'steal'
             ? RESOURCE_TYPES.map(resource =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${resource.key}">${resource.icon} ${resource.label}</button>`).join('')
-            : card.type === 'burglar' || card.type === 'immobilize' || card.type === 'intercept'
+            : ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans'].includes(card.type)
             ? PLAYERS.filter(other => other.id !== player && gameState.activePlayers[other.id - 1] &&
                 (card.type === 'intercept' || !gameState.eliminated[other.id - 1])).map(other =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${other.id}">${escapeHtml(other.name)}</button>`).join('')
@@ -236,8 +236,13 @@ function renderLuckyCards(player, visible) {
     const catalog = getLuckyCardTypes().map(key => LUCKY_CARD_TYPES[key]).map(type =>
         `<li><span class="lucky-card-catalog-icon">${type.icon}</span><span><strong>${escapeHtml(type.label)}</strong><br>${escapeHtml(type.description)}</span></li>`
     ).join('');
+    const intel = (gameState.objectiveIntel?.[player - 1] || []).map(report =>
+        `<li><strong>${escapeHtml(LUCKY_CARD_TYPES[report.type].label)}: ${escapeHtml(PLAYERS[report.target - 1].name)} · Round ${report.round}</strong><ul>${report.objectives.map(objective =>
+            `<li>${escapeHtml(objective.label)} (${objective.points > 0 ? '+' : ''}${objective.points} pts; ${escapeHtml(objective.status)})</li>`
+        ).join('')}</ul></li>`
+    ).join('');
     panel.querySelector('.lucky-card-options').innerHTML =
-        `<button type="button" class="lucky-card-help-toggle" data-lucky-help aria-expanded="false" aria-controls="lucky-card-catalog-p${player}" title="Show possible Lucky Cards">?</button><div id="lucky-card-catalog-p${player}" class="lucky-card-catalog hidden"><strong>Possible Lucky Cards</strong><ul>${catalog}</ul></div><div class="lucky-card-hand">${buy}${cards}</div><span class="resource-purchase-notice">Keep cards indefinitely. Use once during unlocked planning; effects cannot be undone.</span>`;
+        `<button type="button" class="lucky-card-help-toggle" data-lucky-help aria-expanded="false" aria-controls="lucky-card-catalog-p${player}" title="Show possible Lucky Cards">?</button><div id="lucky-card-catalog-p${player}" class="lucky-card-catalog hidden"><strong>Possible Lucky Cards</strong><ul>${catalog}</ul></div><div class="lucky-card-hand">${buy}${cards}</div>${intel ? `<details class="objective-intel"><summary>Private objective reports</summary><span>Snapshots at the time played; no live updates.</span><ul>${intel}</ul></details>` : ''}<span class="resource-purchase-notice">Keep cards indefinitely. Use once during unlocked planning; effects cannot be undone.</span>`;
 }
 
 function updatePlayerCards() {

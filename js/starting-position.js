@@ -1,18 +1,46 @@
+function getStartingProvinceChoices(index) {
+    const capital = gameState.startingProvinces[index];
+    return capital === null ? [] : [capital, ...gameState.startingProvinceExtras[index]];
+}
+
+function hasRequiredStartingProvinces(index) {
+    return getStartingProvinceChoices(index).length === gameState.startingProvinceCount;
+}
+
 function chooseStartingProvince(index, province) {
     if (gameState.phase !== 'STARTING_POSITION' || !gameState.activePlayers[index] ||
         gameState.startingConfirmed[index]) return 'Your starting position is already locked or unavailable.';
     if (province !== null && (!Number.isInteger(province) || province < 0 || province >= 16)) {
         return 'Choose a valid province.';
     }
-    if (province !== null && gameState.startingProvinces.some((value, player) =>
-        player !== index && value === province)) return 'That province is already claimed.';
-    gameState.startingProvinces[index] = province;
+    if (province !== null && gameState.activePlayers.some((active, player) =>
+        active && player !== index && getStartingProvinceChoices(player).includes(province))) {
+        return 'That province is already claimed.';
+    }
+    const choices = getStartingProvinceChoices(index);
+    if (gameState.startingProvinceCount === 1) {
+        gameState.startingProvinces[index] = province;
+        gameState.startingProvinceExtras[index] = [];
+        return '';
+    }
+    if (province === null) choices.pop();
+    else if (choices.includes(province)) choices.splice(choices.indexOf(province), 1);
+    else {
+        if (choices.length >= gameState.startingProvinceCount) {
+            return `Choose exactly ${gameState.startingProvinceCount} provinces. Deselect one before choosing another.`;
+        }
+        choices.push(province);
+    }
+    gameState.startingProvinces[index] = choices[0] ?? null;
+    gameState.startingProvinceExtras[index] = choices.slice(1);
     return '';
 }
 
 function confirmStartingProvince(index) {
     if (gameState.phase !== 'STARTING_POSITION' || !gameState.activePlayers[index] ||
-        gameState.startingProvinces[index] === null) return 'Choose your province before confirming.';
+        !hasRequiredStartingProvinces(index)) {
+        return `Choose ${gameState.startingProvinceCount} starting province(s) before confirming.`;
+    }
     gameState.startingConfirmed[index] = true;
     return '';
 }
@@ -22,28 +50,33 @@ function allStartingProvincesConfirmed() {
 }
 
 function applyStartingProvinces() {
-    const provinces = gameState.startingProvinces.filter((_, index) => gameState.activePlayers[index]);
-    if (!allStartingProvincesConfirmed() || provinces.some(value =>
+    const provinces = gameState.activePlayers.flatMap((active, index) =>
+        active ? getStartingProvinceChoices(index) : []);
+    if (!allStartingProvincesConfirmed() ||
+        gameState.activePlayers.some((active, index) => active && !hasRequiredStartingProvinces(index)) ||
+        provinces.some(value =>
         !Number.isInteger(value) || value < 0 || value >= 16) || new Set(provinces).size !== provinces.length) {
         throw new Error('All players must confirm distinct starting provinces.');
     }
     const random = createSeededRandom(`${gameState.mapSeed}:starting-armies`);
     gameState.activePlayers.forEach((active, index) => {
         if (!active) return;
-        const province = gameState.startingProvinces[index];
-        gameState.board.forEach((row, r) => row.forEach((piece, c) => {
-            if (!piece || getProvinceIndex(r, c, gameState.boardSize) !== province) return;
-            if (!isTowerPiece(piece)) {
-                row[c] = null;
-                return;
-            }
-            const gate = getTowerGate(piece);
-            const castle = createPlayerCastle(index, random, gameState.progressionMode,
-                gameState.startingArmy);
-            getPieceContents(castle).filter(unit => unit.type === 'r')
-                .forEach(unit => { unit.gate = [...gate]; });
-            row[c] = castle;
-        }));
+        getStartingProvinceChoices(index).forEach((province, choice) => {
+            gameState.board.forEach((row, r) => row.forEach((piece, c) => {
+                if (!piece || getProvinceIndex(r, c, gameState.boardSize) !== province) return;
+                if (!isTowerPiece(piece)) {
+                    row[c] = null;
+                    return;
+                }
+                const gate = getTowerGate(piece);
+                const castle = choice === 0
+                    ? createPlayerCastle(index, random, gameState.progressionMode, gameState.startingArmy)
+                    : createStartingProvinceCastle(index, province, random, gameState.progressionMode);
+                getPieceContents(castle).filter(unit => unit.type === 'r')
+                    .forEach(unit => { unit.gate = [...gate]; });
+                row[c] = castle;
+            }));
+        });
     });
     gameState.phase = 'PLANNING';
     initializeCapitals();
@@ -69,8 +102,10 @@ function renderStartingPositionSelection() {
         button.className = `btn btn-secondary${index === startingPositionPlayer ? ' starting-position-active' : ''}`;
         button.style.borderColor = PLAYERS[index].color;
         button.setAttribute('aria-pressed', String(index === startingPositionPlayer));
-        const province = gameState.startingProvinces[index];
-        button.innerText = `${PLAYERS[index].name}: ${province === null ? 'choose province' : `province ${province + 1}`}${gameState.startingConfirmed[index] ? ' (confirmed)' : ''}`;
+        const choices = getStartingProvinceChoices(index);
+        const description = choices.map((province, choice) =>
+            `${province + 1}${choice === 0 ? ' (capital)' : ''}`).join(', ');
+        button.innerText = `${PLAYERS[index].name}: ${description || 'choose provinces'} [${choices.length}/${gameState.startingProvinceCount}]${gameState.startingConfirmed[index] ? ' (confirmed)' : ''}`;
         button.disabled = gameState.multiplayer;
         button.addEventListener('click', () => {
             startingPositionPlayer = index;
@@ -84,7 +119,8 @@ function renderStartingPositionSelection() {
         const r = Math.floor(cell / gameState.boardSize);
         const c = cell % gameState.boardSize;
         const province = getProvinceIndex(r, c, gameState.boardSize);
-        const owner = gameState.startingProvinces.indexOf(province);
+        const owner = gameState.activePlayers.findIndex((active, index) =>
+            active && getStartingProvinceChoices(index).includes(province));
         const unavailable = gameState.startingConfirmed[startingPositionPlayer] ||
             (owner !== -1 && owner !== startingPositionPlayer);
         if (owner !== -1) {
@@ -97,13 +133,15 @@ function renderStartingPositionSelection() {
         square.classList.toggle('province-top', r % provinceSize === 0);
         square.classList.toggle('province-left', c % provinceSize === 0);
         square.title += ` · Province ${province + 1}${owner === -1 ? '' : ` · ${PLAYERS[owner].name}`}`;
+        if (owner !== -1 && gameState.startingProvinces[owner] === province) square.title += ' · Capital';
         square.setAttribute('role', 'button');
         square.setAttribute('aria-label', square.title);
         square.setAttribute('aria-disabled', String(unavailable));
         square.setAttribute('aria-pressed', String(owner === startingPositionPlayer));
         square.tabIndex = unavailable ? -1 : 0;
         const choose = () => {
-            const value = gameState.startingProvinces[startingPositionPlayer] === province ? null : province;
+            const value = gameState.startingProvinceCount === 1 &&
+                gameState.startingProvinces[startingPositionPlayer] === province ? null : province;
             if (gameState.multiplayer) {
                 Multiplayer.requestStartingProvince(value);
             } else {
@@ -121,11 +159,12 @@ function renderStartingPositionSelection() {
     });
     const confirmed = gameState.startingConfirmed[startingPositionPlayer];
     document.getElementById('starting-position-status').innerText = gameState.multiplayer
-        ? (confirmed ? 'Confirmed. Waiting for the other players.' : 'Choose your province, then confirm to lock it.')
-        : `Assigning ${PLAYERS[startingPositionPlayer].name}: choose a province, or switch players above. Confirm when everyone has a province.`;
+        ? (confirmed ? 'Confirmed. Waiting for the other players.'
+            : `Choose ${gameState.startingProvinceCount} province(s), capital first, then confirm to lock them.`)
+        : `Assigning ${PLAYERS[startingPositionPlayer].name}: choose ${gameState.startingProvinceCount} province(s), capital first, or switch players above. Confirm when everyone is ready.`;
     document.getElementById('btn-confirm-starting-position').disabled = gameState.multiplayer
-        ? confirmed || gameState.startingProvinces[startingPositionPlayer] === null
-        : gameState.activePlayers.some((active, index) => active && gameState.startingProvinces[index] === null);
+        ? confirmed || !hasRequiredStartingProvinces(startingPositionPlayer)
+        : gameState.activePlayers.some((active, index) => active && !hasRequiredStartingProvinces(index));
 }
 
 function finishStartingPositionSelection() {
@@ -144,8 +183,9 @@ document.getElementById('btn-confirm-starting-position').addEventListener('click
         return;
     }
     if (gameState.phase !== 'STARTING_POSITION') return;
-    if (gameState.activePlayers.some((active, index) => active && gameState.startingProvinces[index] === null)) {
-        document.getElementById('starting-position-status').innerText = 'Choose a province for every player.';
+    if (gameState.activePlayers.some((active, index) => active && !hasRequiredStartingProvinces(index))) {
+        document.getElementById('starting-position-status').innerText =
+            `Choose ${gameState.startingProvinceCount} starting province(s) for every player.`;
         return;
     }
     gameState.activePlayers.forEach((active, index) => { if (active) confirmStartingProvince(index); });

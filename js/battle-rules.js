@@ -166,6 +166,7 @@ function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege
     const survivors = [];
     const casualties = [];
     const captured = [];
+    const routed = [];
     const candidateHasTower = contents.some(unit => getUnitType(unit) === 'r');
     contents.forEach(unit => {
         if (isPrisoner(unit)) {
@@ -176,6 +177,11 @@ function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege
             survivors.push(unit);
             return;
         }
+        if (isMercenary(unit) && isLoser) {
+            routed.push(unit);
+            battleRolls.push(`${getUnitName(unit)}: routed (cannot die or be captured)`);
+            return;
+        }
         if (isLoser && siege && candidateHasTower) {
             captured.push(unit);
             battleRolls.push(`${getUnitName(unit)}: captured (siege)`);
@@ -184,6 +190,11 @@ function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege
         const chance = casualtyChance(unit, battleProbability, isLoser, siege, contents);
         const roll = Math.random();
         if (roll < chance) {
+            if (isMercenary(unit)) {
+                routed.push(unit);
+                battleRolls.push(`${getUnitName(unit)}: routed instead of a casualty`);
+                return;
+            }
             (isLoser ? captured : casualties).push(unit);
             battleRolls.push(`${getUnitName(unit)} casualty roll ${(roll * 100).toFixed(2)}% < ${(chance * 100).toFixed(2)}%: ${isLoser ? 'captured' : 'casualty'}`);
         } else {
@@ -192,10 +203,12 @@ function resolveCandidateCasualties(candidate, battleProbability, isLoser, siege
         }
     });
     survivors.forEach(unit => {
-        if (isPrisoner(unit)) return;
+        if (isPrisoner(unit) || isMercenary(unit)) return;
         unit.experience = Math.min(3, getUnitLevel(unit, 'experience') + 1);
     });
-    return { survivors, casualties, captured };
+    [...new Set(routed.map(unit => unit.player))].forEach(player =>
+        queueRetreat(player, routed.filter(unit => unit.player === player), candidate.to || candidate.from));
+    return { survivors, casualties, captured, routed };
 }
 
 function eliminateDefeatedRebels(result, removeSurvivor, battleRolls) {

@@ -72,7 +72,8 @@ function bindBoardInteractions() {
 }
 
 function renderBoard() {
-    if (gameState.phase === 'PLANNING' && typeof refreshMovementPaths === 'function') {
+    if (gameState.phase === 'PLANNING' && !isMercenaryActionBlocked(gameState.turnIndex + 1) &&
+        typeof refreshMovementPaths === 'function') {
         refreshMovementPaths(gameState.turnIndex + 1);
         if (gameState.tracingPathId) updatePathTraceSelection();
     }
@@ -176,23 +177,38 @@ function renderBoard() {
                     contents.find(unit => unit.type === piece.type) || contents[0];
                 pieceWrapper.className = getUnitDisplayClass(displayedUnit, piece.player);
                 const routedUnits = contents.filter(unit => getRoutedStacks(unit) > 0);
-                pieceWrapper.title = contents.map(unit => {
+                const canViewContents = piece.player === gameState.turnIndex + 1 ||
+                    gameState.phase === 'GAME_OVER' ||
+                    (hasNearbyBishop(r, c, gameState.turnIndex + 1) &&
+                        !isConcealedPiece(piece, r, c, null, visibility));
+                pieceWrapper.title = canViewContents ? contents.map(unit => {
                     const routed = getRoutedStats(unit);
                     return `${unit.castleLabel || getUnitName(unit)}${isPrisoner(unit) ? ` · ${getUnitStats(unit)}` : routed ? ` · ${routed}` : ''}`;
-                }).join(', ');
+                }).join(', ') : getPieceLabel(piece.type);
                 for (const resource of getProvinceResources(gameState.provinceResources,
                     getProvinceIndex(r, c, gameState.boardSize))) {
                     pieceWrapper.title += ` · ${getProvinceResourceTooltip(resource)}`;
                 }
                 const attackerSiege = getSiegeForAttacker(piece.id);
                 pieceWrapper.innerHTML = attackerSiege ? PIECE_SVGS.catapult : PIECE_SVGS[piece.type];
+                if (contents.some(isMercenary)) {
+                    const badge = document.createElement('span');
+                    badge.className = 'mercenary-board-badge';
+                    badge.innerText = '$';
+                    badge.title = canViewContents ? contents.filter(isMercenary).map(unit =>
+                        `${getUnitName(unit)} · ${getUnitStats(unit)}`).join('; ') : 'Contains mercenaries';
+                    badge.setAttribute('aria-label', badge.title);
+                    pieceContainer.appendChild(badge);
+                }
                 const prisoners = contents.filter(isPrisoner);
                 if (prisoners.length) {
                     const chains = document.createElement('div');
                     chains.className = 'prisoner-board-badge';
                     chains.style.color = getPlayerInfo(piece.player).color;
                     chains.innerHTML = `${PRISONER_CHAIN_SVG}${prisoners.length > 1 ? prisoners.length : ''}`;
-                    chains.title = prisoners.map(unit => `${getUnitName(unit)} · ${getUnitStats(unit)}`).join('; ');
+                    chains.title = canViewContents
+                        ? prisoners.map(unit => `${getUnitName(unit)} · ${getUnitStats(unit)}`).join('; ')
+                        : 'Contains prisoners';
                     pieceContainer.appendChild(chains);
                 }
                 if (isPawnRestTurn() && !canMoveWholePiece(piece)) {
@@ -208,7 +224,8 @@ function renderBoard() {
                         unit.routedUntilRound - gameState.round));
                     recoveryBadge.className = 'routed-recovery-badge';
                     recoveryBadge.innerHTML = `<span class="recovery-cross" aria-hidden="true">+</span><span aria-hidden="true">${roundsRemaining}</span>`;
-                    recoveryBadge.title = `Routed recovery: ${roundsRemaining} rounds remaining (${routedUnits.length}/${contents.length} units affected). ${routedUnits.map(unit => `${getUnitName(unit)} · ${getRoutedStats(unit)}`).join('; ')}`;
+                    recoveryBadge.title = `Routed recovery: ${roundsRemaining} rounds remaining (${routedUnits.length}/${contents.length} units affected).` +
+                        (canViewContents ? ` ${routedUnits.map(unit => `${getUnitName(unit)} · ${getRoutedStats(unit)}`).join('; ')}` : '');
                     recoveryBadge.setAttribute('role', 'img');
                     recoveryBadge.setAttribute('aria-label', recoveryBadge.title);
                     pieceContainer.appendChild(recoveryBadge);

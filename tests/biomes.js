@@ -17,6 +17,7 @@ const context = vm.createContext({
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, initBoard, generateBiomes, createStartingBoard, getTowerGate, isTowerPiece, getBiome,
+       getProvinceIndex, getInvalidCastleGateMessage,
        getVisiblePiece, getFogVisibility, getValidMovesForPiece, getPlanArrowKind, createUnit,
        getDefenderTerrainBonus, snapshotHillOccupants, updateHillHeld,
        getBattleCandidateData, processRetreatsAtRoundStart,
@@ -115,6 +116,11 @@ for (const size of [12, 16]) {
                 ? { piece, r, c } : null).filter(Boolean));
         assert.equal(allCastleLocations.length, 16);
         for (const { piece, r, c } of allCastleLocations) {
+            const [dr, dc] = api.getTowerGate(piece);
+            assert(r + dr >= 0 && r + dr < size && c + dc >= 0 && c + dc < size,
+                'Every player and rebel gate must stay on the board');
+            assert.equal(api.getProvinceIndex(r + dr, c + dc, size), api.getProvinceIndex(r, c, size),
+                'Every player and rebel gate must face its own province');
             const provinceRow = Array.from({ length: 4 }, (_, index) => index)
                 .find(index => r >= Math.floor(index * size / 4) &&
                     r < Math.floor((index + 1) * size / 4));
@@ -177,6 +183,43 @@ for (const size of [12, 16]) {
             const [dr, dc] = api.getTowerGate(entry);
             assert.notEqual(api.getBiome(r + dr, c + dc), 'mountain');
         }));
+    }
+}
+
+for (const size of [12, 16]) {
+    const board = Array.from({ length: size }, () => Array(size).fill(null));
+    const map = {
+        biomes: Array.from({ length: size }, () => Array(size).fill('plains')),
+        provinceResources: Array.from({ length: 16 }, () => [])
+    };
+    const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+        board[r][c] = piece(1, `custom-${r}-${c}`, 'r');
+        const valid = directions.filter(([dr, dc]) =>
+            r + dr >= 0 && r + dr < size && c + dc >= 0 && c + dc < size &&
+            api.getProvinceIndex(r + dr, c + dc, size) === api.getProvinceIndex(r, c, size));
+        for (const [dr, dc] of valid) map.biomes[r + dr][c + dc] = 'mountain';
+        const [dr, dc] = valid[0];
+        map.biomes[r + dr][c + dc] = 'plains';
+        const starting = api.createStartingBoard(seedPlayers, size, 'custom-gate', board,
+            'off', '8', 'off', false, map);
+        assert.deepEqual(Array.from(api.getTowerGate(starting.board[r][c])), [dr, dc],
+            `Custom castle at ${r},${c} must face the only non-mountain square in its province`);
+        assert.equal(api.getInvalidCastleGateMessage(starting.board), '');
+        assert.equal(board[r][c].contents[0].gate, undefined, 'Preview must not mutate custom placement');
+        map.biomes[r + dr][c + dc] = 'mountain';
+        const blocked = api.createStartingBoard(seedPlayers, size, 'custom-gate', board,
+            'off', '8', 'off', false, map);
+        assert.equal(api.getTowerGate(blocked.board[r][c]), undefined);
+        assert.match(api.getInvalidCastleGateMessage(blocked.board), /needs an adjacent non-mountain square/);
+        if (r === 0 && c === 0) {
+            board[r][c].contents[0].gate = [1, 0];
+            assert.throws(() => api.initBoard(board, size, 'custom-gate', map),
+                /needs an adjacent non-mountain square/,
+                'Starting must reject a blocked castle even if the saved tower has an old gate');
+        }
+        for (const [vr, vc] of valid) map.biomes[r + vr][c + vc] = 'plains';
+        board[r][c] = null;
     }
 }
 

@@ -41,10 +41,12 @@ for prefix in ("", "mp-"):
         "resource-production-interval": "1",
         "planning-time-unit": "seconds",
         "starting-army": "default",
+        "starting-province-count": "1",
     }.items():
         options = controls.selects[prefix + control]
         selected = [option for option in options if "selected" in option]
         assert len(selected) == 1 and selected[0]["value"] == expected, (prefix, control)
+    assert [option["value"] for option in controls.selects[prefix + "starting-province-count"]] == ["1", "2", "3", "4"]
 
     for control in ("show-resources-to-others", "planning-timer-enabled"):
         assert "checked" in controls.inputs[prefix + control][0], (prefix, control)

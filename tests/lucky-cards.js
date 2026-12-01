@@ -37,7 +37,7 @@ elements.set('resource-purchases-p1', element());
 [
     'constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'board-utils', 'capital-rules',
     'resource-purchases', 'movement-rules', 'planning-rules', 'path-planning', 'retreat-rules', 'prisoner-rules', 'siege-rules',
-    'battle-rules', 'status-ui', 'battle-ui', 'province-food'
+    'battle-rules', 'objective-rules', 'mission-rules', 'status-ui', 'battle-ui', 'province-food'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.renderRetreatTable = () => {};
 context.renderBattleCandidates = () => {};
@@ -711,4 +711,103 @@ assert(state.luckyCards[0].some(card => card.id === 'late-highground'),
     'A card cannot be spent after the battle roll starts');
 
 state.reset();
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.round = 7;
+state.objectives[1] = [
+    { kind: 'richest', label: 'Richest secret', points: 3, completed: true },
+    { kind: 'builder', points: 4, completed: false },
+    { kind: 'army', label: '<Hidden army>', points: 6, completed: false }
+];
+state.builderProgress[1] = { castles: ['a', 'b'], resources: ['x'] };
+state.missionBatches[1] = {
+    missions: [
+        { kind: 'stay-still', targetUnit: { name: '<Secret Queen>' }, streak: 2, required: 6, points: 3, status: 'active' },
+        { kind: 'avoid-kill', targetUnit: { name: 'Secret King' }, points: 2, status: 'failed' }
+    ],
+    completedMissions: [{ kind: 'attack-player', points: 2, status: 'completed' }]
+};
+state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'allied';
+state.luckyCards[0] = [
+    { id: 'expose-test', type: 'expose-ambition' },
+    { id: 'missions-test', type: 'steal-mission-plans' }
+];
+for (const type of ['expose-ambition', 'steal-mission-plans']) {
+    assert(api.getLuckyCardTypes().includes(type), `${type} is available in Hotseat`);
+    const card = state.luckyCards[0].find(entry => entry.type === type);
+    for (const target of [0, 1, 5, '2', null, 2.5]) {
+        assert(api.useLuckyCard(1, card.id, target), `Invalid objective intel target ${target}`);
+    }
+    state.activePlayers[1] = false;
+    assert(api.useLuckyCard(1, card.id, 2), 'Inactive targets are rejected');
+    state.activePlayers[1] = true;
+    state.eliminated[1] = true;
+    assert(api.useLuckyCard(1, card.id, 2), 'Eliminated targets are rejected');
+    state.eliminated[1] = false;
+    state.phase = 'RESOLVING';
+    assert(api.useLuckyCard(1, card.id, 2), 'Intel cards are unavailable during resolution');
+    state.phase = 'PLANNING';
+    state.turnIndex = 1;
+    assert(api.useLuckyCard(1, card.id, 2), 'Another Hotseat player cannot use the hand');
+    state.turnIndex = 0;
+    state.multiplayer = true;
+    assert(api.getLuckyCardTypes().includes(type), `${type} is also available online`);
+    state.committed[0] = true;
+    assert(api.useLuckyCard(1, card.id, 2), 'Committed players cannot reveal objectives');
+    state.committed[0] = false;
+    state.multiplayer = false;
+    assert.equal(state.luckyCards[0].includes(card), true, 'Invalid uses retain the card');
+}
+assert.equal(state.objectiveIntel[0].length, 0, 'Invalid uses create no reports');
+api.renderLuckyCards(1, true);
+const intelTargetsHtml = panel.querySelector('.lucky-card-options').innerHTML;
+assert.match(intelTargetsHtml, /data-lucky-use="expose-test" data-lucky-target="2"/);
+assert.match(intelTargetsHtml, /data-lucky-use="missions-test" data-lucky-target="2"/);
+math.random = () => 0.5;
+assert.equal(api.useLuckyCard(1, 'expose-test', 2), null, 'Allies may be targeted');
+assert.equal(state.objectiveIntel[0][0].objectives.length, 1, 'Exactly one main objective is revealed');
+assert.equal(state.objectiveIntel[0][0].objectives[0].label,
+    'Builder: upgrade Castles 2/3 and resources 1/3', 'Builder progress belongs to the target, not the viewer');
+assert.equal(state.objectiveIntel[0][0].objectives[0].points, 4);
+assert.equal(api.useLuckyCard(1, 'expose-test', 2), 'That Lucky Card is not in your hand.');
+assert.equal(api.useLuckyCard(1, 'missions-test', 2), null);
+assert.equal(state.objectiveIntel[0][1].objectives.length, 2, 'All current missions, including failed ones, are copied');
+assert.equal(state.objectiveIntel[0][1].objectives[1].status, 'failed');
+assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), [2, 0, 0, 0]);
+assert.doesNotMatch(actions.slice(-2).join(' '), /Builder|Secret|Richest|Hidden/,
+    'Public logs do not reveal objective contents');
+const savedIntel = JSON.stringify(state.objectiveIntel[0]);
+state.builderProgress[1].castles.push('c');
+state.missionBatches[1].missions[0].streak = 5;
+state.missionBatches[1] = { missions: [], completedMissions: [] };
+state.round = 20;
+assert.equal(JSON.stringify(state.objectiveIntel[0]), savedIntel,
+    'Reports never update when progress changes or missions refresh');
+api.renderLuckyCards(1, true);
+const intelHtml = panel.querySelector('.lucky-card-options').innerHTML;
+assert.match(intelHtml, /Private objective reports/);
+assert.match(intelHtml, /Round 7/);
+assert.match(intelHtml, /&lt;Secret Queen&gt;/, 'Revealed labels are escaped');
+assert.doesNotMatch(intelHtml, /Richest secret|Hidden army/, 'Unselected main objectives stay private');
+elements.set('resource-purchases-p2', element());
+api.renderLuckyCards(2, true);
+assert.doesNotMatch(elements.get('lucky-cards-p2').querySelector('.lucky-card-options').innerHTML,
+    /Private objective reports/, 'The target does not see the viewer reports');
+api.renderLuckyCards(1, false);
+assert.equal(panel.querySelector('.lucky-card-options').innerHTML, '',
+    'Hotseat handoffs clear private reports from the hidden panel');
+for (const [type, target] of [['expose-ambition', 3], ['steal-mission-plans', 2]]) {
+    state.luckyCards[0].push({ id: type, type });
+    assert.match(api.useLuckyCard(1, type, target), /no .*objectives to reveal/);
+    assert(state.luckyCards[0].some(card => card.id === type), 'Empty objective lists do not consume cards');
+}
+for (const [roll, expected] of [[0, 'Richest secret'], [0.999999, '<Hidden army>']]) {
+    state.luckyCards[0].push({ id: 'random-intel', type: 'expose-ambition' });
+    math.random = () => roll;
+    assert.equal(api.useLuckyCard(1, 'random-intel', 2), null);
+    assert.equal(state.objectiveIntel[0].at(-1).objectives[0].label, expected,
+        'Random selection includes the first and last objectives, including completed objectives');
+}
+state.reset();
+assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), [0, 0, 0, 0],
+    'New games clear all private reports');
 console.log('Lucky Card purchases, effects, duration, restrictions, and hand UI checks passed.');

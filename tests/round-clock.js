@@ -92,6 +92,7 @@ for (const interval of [1, 2, 4]) {
         assert.match(element('round-clock')['aria-label'], /purchases available every round during planning/);
         assert.match(element('round-clock')['aria-label'], /province food decreases after rounds 4, 8, and 12/);
         assert.match(element('round-clock')['aria-label'], /new missions at the end of each cycle/);
+        assert.match(element('round-clock')['aria-label'], /mercenary purchase opportunities on rounds 3, 6, 9, and 12 in multiplayer/);
     }
 }
 
@@ -120,6 +121,18 @@ function sliceAt(x, y) {
 }
 const markerSlices = foodMarkers.map(marker => sliceAt(Number(marker[1]) + 4.5, Number(marker[2]) + 4.5));
 assert.deepEqual(markerSlices, [4, 8, 12], 'Food decreases are marked inside slices 4, 8, and 12');
+const mercenaryMarkers = [...clockFace.matchAll(/<use href="#round-clock-mercenary" x="([^"]+)" y="([^"]+)" width="9" height="9"><\/use>/g)];
+assert.deepEqual(mercenaryMarkers.map(marker => sliceAt(Number(marker[1]) + 4.5, Number(marker[2]) + 4.5)),
+    [3, 6, 9, 12], 'Sword and coin markers appear in the four mercenary purchase slices');
+for (const marker of mercenaryMarkers) {
+    const x = Number(marker[1]) + 4.5;
+    const y = Number(marker[2]) + 4.5;
+    assert(Math.hypot(x - 50, y - 50) + 4.5 < 42, 'Mercenary markers fit inside the wheel');
+    for (const food of foodMarkers) {
+        assert(Math.hypot(x - Number(food[1]) - 4.5, y - Number(food[2]) - 4.5) >= 10,
+            'Mercenary and food markers do not overlap');
+    }
+}
 const scroll = clockFace.match(/<text x="([^"]+)" y="([^"]+)">📜<\/text>/);
 assert(scroll, 'The objective cycle has a scroll marker');
 assert.equal(sliceAt(Number(scroll[1]), Number(scroll[2])), 12, 'The scroll is inside slice 12');

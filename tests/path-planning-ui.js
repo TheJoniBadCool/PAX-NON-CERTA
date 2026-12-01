@@ -40,7 +40,7 @@ const context = vm.createContext({
     'constants', 'models', 'game-state', 'planning-timer', 'diplomacy-rules', 'setup-utils',
     'board-utils', 'capital-rules', 'battle-rules', 'siege-rules', 'movement-rules',
     'planning-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'mission-rules',
-    'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'status-ui',
+    'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'mercenaries', 'status-ui',
     'province-food', 'allied-resolution', 'path-planning', 'plan-renderer', 'game'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 vm.runInContext(`
@@ -68,6 +68,7 @@ function setup(types = ['b']) {
     state.activePlayers = [true, true, false, false];
     state.eliminated = [false, false, true, true];
     state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
     getElement('board').children = Array.from({ length: 144 }, element);
     const piece = {
         id: 'army', player: 1, type: types[0],
@@ -82,6 +83,56 @@ const click = (r, c) => api.handleSquareClick(r, c);
 const button = id => (getElement(id).handlers.click || getElement(id).onclick)();
 
 async function run() {
+    setup(['p', 'b']);
+    const enemy = {
+        id: 'enemy', player: 2, type: 'r',
+        contents: [{ ...api.createUnit(2, 'r', 'enemy-tower'), gate: [0, -1] },
+            api.createUnit(2, 'q', 'enemy-queen'),
+            { ...api.createUnit(1, 'p', 'captive'), originalPlayer: 1, prisonerOf: 2 }]
+    };
+    api.putPieceAt(5, 7, enemy);
+    state.selectedSquare = [5, 5];
+    state.validMoves = [[4, 5]];
+    api.handleSquarePopup(5, 7);
+    assert.ok(!getElement('piece-tooltip').classList.contains('hidden'), 'A bishop can inspect a castle');
+    const inspection = getElement('piece-tooltip-units').innerHTML;
+    assert.match(inspection, /enemy-queen/);
+    assert.match(inspection, /captive/);
+    assert.doesNotMatch(inspection, /<button|data-held-index|data-purchase|data-action=/,
+        'Inspection has no selection, purchase, or prisoner controls');
+    assert.ok(getElement('piece-tooltip-selection').classList.contains('hidden'));
+    assert.ok(getElement('province-food-control').classList.contains('hidden'));
+    assert.ok(getElement('btn-storm-castle').hidden && getElement('btn-cancel-siege').hidden &&
+        getElement('btn-sally-out').hidden, 'Siege controls are unavailable during inspection');
+    assert.equal(state.selectedSquare.join(), '5,5', 'Inspection does not select the target');
+    button('btn-close-piece-tooltip');
+    assert.equal(state.selectedSquare.join(), '5,5', 'Closing inspection preserves the selected piece');
+    api.putPieceAt(5, 6, { id: 'block', player: 2, type: 'p', contents: [api.createUnit(2, 'p', 'block')] });
+    api.handleSquarePopup(5, 7);
+    assert.ok(getElement('piece-tooltip').classList.contains('hidden'), 'An intervening stack blocks inspection');
+    state.board[5][6] = null;
+    state.biomes[5][7] = 'forest';
+    api.handleSquarePopup(5, 7);
+    assert.ok(getElement('piece-tooltip').classList.contains('hidden'), 'A distant forest garrison remains concealed');
+    state.board[5][7] = null;
+    api.putPieceAt(5, 6, enemy);
+    state.biomes[5][6] = 'forest';
+    api.handleSquarePopup(5, 6);
+    assert.ok(!getElement('piece-tooltip').classList.contains('hidden'), 'An adjacent forest stack can be inspected');
+    button('btn-close-piece-tooltip');
+    api.handleSquarePopup(5, 5);
+    assert.ok(!getElement('piece-tooltip-selection').classList.contains('hidden'),
+        'Opening an owned stack restores normal selection controls');
+    api.putPieceAt(5, 5, enemy);
+    api.handleSquarePopup(5, 5);
+    assert.match(getElement('piece-tooltip-units').innerHTML, /unit-0/,
+        'An owned stack takes precedence over another player on a shared square');
+    assert.doesNotMatch(getElement('piece-tooltip-units').innerHTML, /enemy-queen/);
+    getElement('piece-tooltip').classList.add('hidden');
+    state.board[5][5].find(piece => piece.player === 1).contents[1].prisonerOf = 1;
+    api.handleSquarePopup(5, 6);
+    assert.ok(getElement('piece-tooltip').classList.contains('hidden'), 'A captive bishop cannot inspect');
+
     for (const types of [['p'], ['b', 'p']]) {
         const army = setup(types);
         const prisoner = army.contents.at(-1);

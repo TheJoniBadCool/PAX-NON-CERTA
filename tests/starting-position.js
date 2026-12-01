@@ -28,7 +28,9 @@ const document = {
 };
 let objectiveInitializations = 0;
 const context = vm.createContext({
-    console, document, randomLevel: () => 0, clearTimeout() {},
+    console, document,
+    randomLevel: (random, mode) => mode === 'random' ? 1 + Math.floor(random() * 3) : 0,
+    clearTimeout() {},
     initializeObjectives() { objectiveInitializations++; },
     updatePlayerCards() {}, renderBoard() {},
     renderProvinceResource() {}
@@ -40,7 +42,8 @@ context.gameState = vm.runInContext('new GameState()', context);
 const api = vm.runInContext(`({
     state: gameState, createStartingBoard, initBoard, getProvinceIndex, getTowerGate, getPieceContents,
     chooseStartingProvince, confirmStartingProvince, applyStartingProvinces,
-    allStartingProvincesConfirmed, renderStartingPositionSelection, finishStartingPositionSelection
+    allStartingProvincesConfirmed, renderStartingPositionSelection, finishStartingPositionSelection,
+    initializeCapitals, getProvinceOwners, getStartingProvinceChoices
 })`, context);
 const copy = value => JSON.parse(JSON.stringify(value));
 const castleProvince = (board, player) => {
@@ -55,6 +58,7 @@ const castleProvince = (board, player) => {
 
 assert.equal(api.state.startingPosition, 'agreement');
 assert.equal(api.state.startingArmy, 'default');
+assert.equal(api.state.startingProvinceCount, 1);
 const defaultPlayers = [true, true, true, true];
 const defaultPreview = api.createStartingBoard(defaultPlayers, 12, 'default-setup',
     null, 'zero', '16', 'tiered', true, null, 'agreement', 'default');
@@ -207,4 +211,117 @@ const fullAgreementCastle = api.state.board.flat().find(piece => piece?.player =
 assert.equal(fullAgreementCastle.contents.length, 11,
     "Gentleman's Agreement must apply the selected full roster");
 assert.equal(fullAgreementCastle.contents.filter(unit => unit.type === 'r').length, 1);
+const extraTypes = new Set();
+const randomCapitals = new Set();
+for (const size of [12, 16]) {
+    for (const count of [1, 2, 3, 4]) {
+        for (const mode of ['corner', 'random', 'agreement']) {
+            for (const players of [[true, true, true, true], [false, true, false, true]]) {
+                api.state.reset();
+                api.state.activePlayers = players;
+                api.state.startingProvinceCount = count;
+                api.state.startingPosition = mode;
+                api.state.startingArmy = count % 2 ? 'full' : 'default';
+                api.state.progressionMode = 'random';
+                const seed = `multi-province-${size}-${count}-${mode}-${players}`;
+                const generate = () => api.createStartingBoard(players, size, seed, null,
+                    'random', '16', 'tiered', true, null, mode, api.state.startingArmy, count);
+                const preview = generate();
+                assert.deepEqual(copy(generate()), copy(preview));
+                api.initBoard(null, size, seed);
+                assert.deepEqual(copy(api.state.board), copy(preview.board));
+                const before = copy(api.state.board);
+                const biomes = copy(api.state.biomes);
+                const resources = copy(api.state.provinceResources);
+                if (mode === 'agreement') {
+                    api.state.phase = 'STARTING_POSITION';
+                    players.forEach((active, index) => {
+                        if (!active) return;
+                        assert(api.confirmStartingProvince(index));
+                        for (let choice = 0; choice < count; choice++) {
+                            assert.equal(api.chooseStartingProvince(index, index * 4 + choice), '');
+                            if (choice + 1 < count) assert(api.confirmStartingProvince(index));
+                        }
+                        if (count > 1) {
+                            assert(api.chooseStartingProvince(index, (index * 4 + count) % 16));
+                            assert.equal(api.chooseStartingProvince(index, index * 4), '');
+                            assert.equal(api.state.startingProvinces[index], index * 4 + 1,
+                                'Removing the capital promotes the next selected province');
+                            assert.equal(api.chooseStartingProvince(index, index * 4), '');
+                        }
+                        assert.equal(api.confirmStartingProvince(index), '');
+                    });
+                    assert(api.allStartingProvincesConfirmed());
+                    api.applyStartingProvinces();
+                    assert.deepEqual(copy(api.state.biomes), biomes);
+                    assert.deepEqual(copy(api.state.provinceResources), resources);
+                } else api.initializeCapitals(() => 0.99);
+                const owners = api.getProvinceOwners(api.state.board);
+                const ids = api.state.board.flat().filter(Boolean)
+                    .flatMap(piece => [piece.id, ...piece.contents.map(unit => unit.id)]);
+                assert.equal(new Set(ids).size, ids.length, 'Starting pieces have distinct IDs');
+                players.forEach((active, index) => {
+                    const owned = owners.flatMap((owner, province) => owner === index + 1 ? [province] : []);
+                    assert.equal(owned.length, active ? count : 0);
+                    if (!active) return;
+                    const castles = api.state.board.flatMap((row, r) => row.flatMap((piece, c) =>
+                        piece?.player === index + 1
+                            ? [{ piece, r, c, province: api.getProvinceIndex(r, c, size) }] : []));
+                    assert.equal(castles.length, count, 'No outside rebels remain in owned provinces');
+                    const capital = castles.find(({ piece }) =>
+                        piece.contents.some(unit => unit.id === api.state.capitalTowerIds[index]));
+                    assert(capital);
+                    assert.equal(capital.piece.id, `p${index + 1}_castle`);
+                    assert.equal(capital.piece.contents.length, api.state.startingArmy === 'full' ? 11 : 7);
+                    if (mode === 'corner') {
+                        const corner = [0, 3, 15, 12][index];
+                        assert.equal(capital.province, corner);
+                        owned.forEach(province => {
+                            assert(Math.abs(Math.floor(province / 4) - Math.floor(corner / 4)) <= 1);
+                            assert(Math.abs(province % 4 - corner % 4) <= 1);
+                        });
+                    } else if (mode === 'agreement') {
+                        assert.equal(capital.province, api.state.startingProvinces[index]);
+                    } else randomCapitals.add(capital.province);
+                    castles.forEach(({ piece, r, c }) => {
+                        assert.notEqual(api.state.biomes[r][c], 'mountain');
+                        const gate = api.getTowerGate(piece);
+                        assert(gate);
+                        assert.notEqual(api.state.biomes[r + gate[0]][c + gate[1]], 'mountain');
+                        if (mode === 'agreement') {
+                            assert.deepEqual(copy(gate), copy(api.getTowerGate(before[r][c])));
+                        }
+                        assert(piece.contents.every(unit =>
+                            unit.experience >= 1 && unit.experience <= 3 && unit.armour >= 1 && unit.armour <= 3));
+                        if (piece === capital.piece) return;
+                        assert.equal(piece.contents.length, 2);
+                        assert.equal(piece.contents[0].type, 'r');
+                        assert(['n', 'p'].includes(piece.contents[1].type));
+                        extraTypes.add(piece.contents[1].type);
+                    });
+                });
+            }
+        }
+    }
+}
+assert.equal(extraTypes.size, 2, 'Extra provinces can receive both Horses and Pawns');
+assert(randomCapitals.size > 4, 'Random capitals are not restricted to corners');
+api.state.reset();
+api.state.startingProvinceCount = 2;
+api.state.phase = 'STARTING_POSITION';
+assert.equal(api.chooseStartingProvince(0, 0), '');
+assert.equal(api.chooseStartingProvince(0, 1), '');
+assert(api.chooseStartingProvince(1, 1), 'Extra province claims cannot overlap');
+api.state.startingProvinces[1] = 2;
+api.state.startingProvinceExtras[1] = [1];
+api.state.startingProvinces[2] = 3;
+api.state.startingProvinceExtras[2] = [4];
+api.state.startingProvinces[3] = 5;
+api.state.startingProvinceExtras[3] = [6];
+api.state.startingConfirmed.fill(true);
+assert.throws(() => api.applyStartingProvinces(), /distinct/);
+for (const count of [0, 5, 1.5, '2']) {
+    assert.throws(() => api.createStartingBoard([true, true, true, true], 12, 'invalid',
+        null, 'zero', '16', 'off', true, null, 'corner', 'default', count), /Starting provinces/);
+}
 console.log('Starting position generation, selection and hotseat checks passed.');

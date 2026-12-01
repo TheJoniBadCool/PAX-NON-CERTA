@@ -52,6 +52,7 @@
         const pieceTooltipUnits = document.getElementById('piece-tooltip-units');
         const provinceFoodControl = document.getElementById('province-food-control');
         const pieceTooltipCount = document.getElementById('piece-tooltip-count');
+        const pieceTooltipSelection = document.getElementById('piece-tooltip-selection');
         const btnChooseDestination = document.getElementById('btn-choose-destination');
         const recruitOptions = document.getElementById('castle-recruit-options');
         const siegePopup = document.getElementById('siege-prepare-popup');
@@ -87,7 +88,13 @@
             const trigger = event.target.closest('.requirement-trigger');
             if (trigger && !trigger.contains(event.relatedTarget)) hideRequirements();
         });
+        let inspectingPiece = false;
         function dismissPieceTooltip() {
+            if (inspectingPiece) {
+                inspectingPiece = false;
+                pieceTooltip.classList.add('hidden');
+                return;
+            }
             gameState.tracingPathId = null;
             gameState.pendingPathAction = null;
             pieceTooltip.classList.add('hidden');
@@ -151,7 +158,7 @@
             const player = gameState.turnIndex + 1;
             const card = gameState.luckyCards[player - 1].find(entry => entry.id === use.dataset.luckyUse);
             if (!card) return;
-            const target = ['immobilize', 'burglar', 'sabotage', 'intercept'].includes(card.type)
+            const target = ['immobilize', 'burglar', 'sabotage', 'intercept', 'expose-ambition', 'steal-mission-plans'].includes(card.type)
                 ? Number(use.dataset.luckyTarget) : use.dataset.luckyTarget;
             if (gameState.multiplayer && (!Multiplayer.isHost() || card.type === 'intercept')) {
                 Multiplayer.requestLuckyCard(card.id, target);
@@ -422,6 +429,8 @@
                 token.innerHTML = PIECE_SVGS[sourcePiece.type];
                 const captive = getPieceContents(sourcePiece).find(isPrisoner);
                 if (captive) token.innerHTML += prisonerChain(captive);
+                const mercenary = getPieceContents(sourcePiece).find(isMercenary);
+                if (mercenary) token.innerHTML += mercenaryBadge(mercenary);
                 animationLayer.appendChild(token);
 
                 await new Promise(resolve => requestAnimationFrame(() => {
@@ -438,12 +447,17 @@
         function startNewGame(selectedPlayers, customBoard = null, boardSize = gameState.boardSize, seed = null,
             customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy) {
             PlanningTimer.stop();
+            gameState.mercenaryContracts = [];
+            gameState.mercenaryAuction = null;
+            gameState.nextMercenaryAuctionId = 1;
+            gameState.mercenaryPlanRevisions = [0, 0, 0, 0];
             gameState.activePlayers = selectedPlayers;
             gameState.startingPosition = customBoard ? 'custom' : startingPosition;
             gameState.startingArmy = startingArmy;
             gameState.capitalTowerIds = [null, null, null, null];
             gameState.horde = [false, false, false, false];
             gameState.startingProvinces = [null, null, null, null];
+            gameState.startingProvinceExtras = [[], [], [], []];
             gameState.startingConfirmed = [false, false, false, false];
             btnEditNames.classList.remove('hidden');
             initBoard(customBoard, boardSize, seed, customMap);
@@ -565,6 +579,11 @@
         function confirmCustomSetup() {
             ensureCustomMap();
             refreshCustomMapPreview();
+            const gateError = getInvalidCastleGateMessage(customMapPreview.starting.board);
+            if (gateError) {
+                customSetupStatusEl.innerText = gateError;
+                return;
+            }
             if (Multiplayer.isEditingSetup()) {
                 Multiplayer.confirmSetup();
                 return;
@@ -642,6 +661,7 @@
                 renderMapPreview(document.getElementById('custom-map-preview'),
                     customMapPreview.starting, gameState.boardSize);
                 document.getElementById('custom-map-preview-status').innerText =
+                    getInvalidCastleGateMessage(customMapPreview.starting.board) ||
                     'Sandbox map ready. Placement and map edits are preserved when starting or saving.';
             }
             renderCustomSetupBoard();
@@ -705,6 +725,7 @@
                 resourceCapitals: document.getElementById('resource-capitals').checked,
                 startingPosition: document.querySelector('input[name="setup-mode"]:checked').value,
                 startingArmy: document.getElementById('starting-army').value,
+                startingProvinceCount: Number(document.getElementById('starting-province-count').value),
                 seed
             });
         }
@@ -737,7 +758,8 @@
                     document.getElementById('resource-balance').value,
                     document.getElementById('resource-capitals').checked, null,
                     document.querySelector('input[name="setup-mode"]:checked').value,
-                    document.getElementById('starting-army').value);
+                    document.getElementById('starting-army').value,
+                    Number(document.getElementById('starting-province-count').value));
             } catch (error) {
                 if (!(error instanceof ResourceBalanceError)) throw error;
                 hotseatMapPreview = null;
@@ -797,6 +819,7 @@
 
         function canEditPlans() {
             return gameState.phase === 'PLANNING' &&
+                !isMercenaryActionBlocked(gameState.turnIndex + 1) &&
                 !PlanningTimer.expired() &&
                 (!gameState.multiplayer || !Multiplayer.isPendingCommit());
         }
@@ -810,6 +833,8 @@
                 return;
             }
 
+            inspectingPiece = false;
+            pieceTooltipSelection.classList.remove('hidden');
             const pendingIndices = getPendingHeldIndices(piece, gameState.plans[gameState.turnIndex]);
             const contents = getPieceContents(piece);
             const selectedIds = new Set();
@@ -828,12 +853,12 @@
             pieceTooltipUnits.innerHTML = contents
                 .map((unit, index) => `<span class="held-piece-entry${getUnitType(unit) === 'r' && !isPrisoner(unit) ? ' held-tower-entry' : ''}"><span class="held-piece-top">
                     ${getUnitType(unit) === 'r' && !isPrisoner(unit) ? `<button type="button" class="castle-recruit-button" data-recruit-index="${index}" aria-label="Recruit units">+</button>` : ''}
-                    <button class="held-piece-button ${getUnitDisplayClass(unit, piece.player)}${pendingIndices.has(index) ? ' pending' : ''}${unit.type === 'r' ? ' disabled' : ''}" data-held-index="${index}" title="${getUnitName(unit)}: ${unit.type === 'r' ? 'Tower' : 'Unmerge'}" aria-label="${getUnitName(unit)}">${PIECE_SVGS[unit.type]}${prisonerChain(unit)}</button>
+                    <button class="held-piece-button ${getUnitDisplayClass(unit, piece.player)}${pendingIndices.has(index) ? ' pending' : ''}${unit.type === 'r' ? ' disabled' : ''}" data-held-index="${index}" title="${getUnitName(unit)}: ${unit.type === 'r' ? 'Tower' : 'Unmerge'}" aria-label="${getUnitName(unit)}">${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</button>
                     </span>
                     ${!isPrisoner(unit) ? `<span class="unit-levels" title="${escapeHtml(`${getUnitName(unit)} · ${getUnitStats(unit)}`)}">
                         <span class="experience-level">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]}</span> 🛡️${getUnitLevel(unit, 'armour')}${getRoutedStacks(unit) ? ` · ⚑${getRoutedStacks(unit)} (${unit.routedUntilRound - gameState.round})` : ''}
                     </span>` : ''}
-                    ${!isPrisoner(unit) && isTowerPiece(piece)
+                    ${!isPrisoner(unit) && !isMercenary(unit) && isTowerPiece(piece)
                         ? getUnitType(unit) === 'r'
                             ? renderPurchaseControl(piece.player, 'castle', unit.id, 'Upgrade Castle', 'castle-upgrade-button', '<svg class="castle-wall-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h4v3h3V5h6v3h3V5h4v15H2z"/><path d="M2 13h20M8 8v5m8-5v5M6 13v7m12-7v7"/></svg><span class="upgrade-plus">+</span>')
                             : renderPurchaseControl(piece.player, 'armour', unit.id, `Upgrade armour for ${getUnitName(unit)}`, 'armor-upgrade-button', '🛡️<span class="upgrade-plus">+</span>')
@@ -883,11 +908,7 @@
                 renderBoard();
             };
             renderBoard();
-            const anchor = boardEl.children[r * gameState.boardSize + c] || square;
-            pieceTooltip.classList.remove('hidden');
-            pieceTooltip.style.left = `${Math.max(8, Math.min(anchor.offsetLeft + anchor.offsetWidth, boardEl.clientWidth - pieceTooltip.offsetWidth - 8))}px`;
-            const above = anchor.offsetTop - pieceTooltip.offsetHeight - 4;
-            pieceTooltip.style.top = `${above >= 8 ? above : Math.min(anchor.offsetTop + anchor.offsetHeight + 4, boardEl.clientHeight - pieceTooltip.offsetHeight - 8)}px`;
+            positionPieceTooltip(r, c, square);
 
             pieceTooltip.querySelectorAll('.held-piece-button').forEach(button => {
                 button.addEventListener('click', (event) => {
@@ -940,6 +961,28 @@
                     }
                 });
             });
+        }
+
+        function positionPieceTooltip(r, c, square) {
+            const anchor = boardEl.children[r * gameState.boardSize + c] || square;
+            pieceTooltip.classList.remove('hidden');
+            pieceTooltip.style.left = `${Math.max(8, Math.min(anchor.offsetLeft + anchor.offsetWidth, boardEl.clientWidth - pieceTooltip.offsetWidth - 8))}px`;
+            const above = anchor.offsetTop - pieceTooltip.offsetHeight - 4;
+            pieceTooltip.style.top = `${above >= 8 ? above : Math.min(anchor.offsetTop + anchor.offsetHeight + 4, boardEl.clientHeight - pieceTooltip.offsetHeight - 8)}px`;
+        }
+
+        function showInspectedPieceTooltip(piece, r, c) {
+            inspectingPiece = true;
+            pieceTooltipSelection.classList.add('hidden');
+            provinceFoodControl.classList.add('hidden');
+            recruitOptions.classList.add('hidden');
+            btnStormCastle.hidden = true;
+            btnCancelSiege.hidden = true;
+            btnSallyOut.hidden = true;
+            pieceTooltipUnits.innerHTML = getPieceContents(piece).map(unit =>
+                `<span class="held-piece-entry"><span class="held-piece-top"><span class="held-piece-button inspected-unit ${getUnitDisplayClass(unit, piece.player)}" title="${escapeHtml(`${getUnitName(unit)} · ${getUnitStats(unit)}`)}" aria-label="${escapeHtml(getUnitName(unit))}">${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</span></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`
+            ).join('');
+            positionPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
         }
 
         btnStormCastle.onclick = () => {
@@ -1066,11 +1109,18 @@
 
         function handleSquarePopup(r, c) {
             if (!canEditPlans()) return;
-            const piece = getPieceAt(r, c, gameState.turnIndex + 1);
-            if (!piece || isEliminatedPiece(piece) || piece.player !== gameState.turnIndex + 1) return;
-            selectBoardPiece(r, c, piece);
-            if (!gameState.selectedSquare) return;
-            showPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
+            const player = gameState.turnIndex + 1;
+            const piece = getPieceAt(r, c, player);
+            if (piece) {
+                if (isEliminatedPiece(piece)) return;
+                selectBoardPiece(r, c, piece);
+                if (gameState.selectedSquare) showPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
+                return;
+            }
+            if (!hasNearbyBishop(r, c, player)) return;
+            const target = getVisiblePieces(r, c, player).find(other =>
+                other.player !== player && !isConcealedPiece(other, r, c, player));
+            if (target) showInspectedPieceTooltip(target, r, c);
         }
 
         function selectBoardPiece(r, c, clickedPiece) {
@@ -1877,6 +1927,7 @@
             updateHillHeld(hillOccupants, allIntendedMoves);
             if (gameState.multiplayer) await Multiplayer.advanceInterceptRound(gameState.round + 1);
             gameState.round++;
+            expireMercenaryContracts();
             gameState.forceMarch = [[], [], [], []];
             updateRoundDisplay();
             processRetreatsAtRoundStart();
@@ -1888,6 +1939,7 @@
             resolveProvinceFood(gameState.round - 1);
             if (typeof finishMissionRound === 'function') finishMissionRound(gameState.round - 1);
             const { winners, draw } = resolveObjectiveRound();
+            expireMercenaryContracts();
             if (typeof issueMissionBatches === 'function' && (gameState.round - 1) % MISSION_BATCH_ROUNDS === 0 &&
                 !winners.length && !draw) issueMissionBatches(gameState.round);
             renderBoard();
@@ -2114,7 +2166,10 @@
                                 if (conqueredTower && isTowerPiece(conqueredTower)) {
                                     if (cand.player <= PLAYERS.length && conqueredTower.player !== cand.player &&
                                         typeof recordDefendorCastleLoss === 'function') {
-                                        recordDefendorCastleLoss(conqueredTower.player);
+                                        getPieceContents(conqueredTower)
+                                            .filter(unit => getUnitType(unit) === 'r')
+                                            .forEach(unit =>
+                                                recordDefendorCastleLoss(conqueredTower.player, unit.castleId));
                                     }
                                     const capturedTowers = getPieceContents(conqueredTower)
                                         .filter(unit => getUnitType(unit) === 'r')
@@ -2153,7 +2208,7 @@
                                 if (isSiege && getUnitType(unit) === 'r') {
                                     if (survivor.player <= PLAYERS.length && survivor.player !== cand.player &&
                                         typeof recordDefendorCastleLoss === 'function') {
-                                        recordDefendorCastleLoss(cand.player);
+                                        recordDefendorCastleLoss(cand.player, unit.castleId);
                                     }
                                     const captured = {
                                         ...unit,
@@ -2217,7 +2272,8 @@
                         renderBattleCandidates(group, candidateResults, retreatedUnitIds);
 
                         const survivorPlayer = getPlayerInfo(survivor.player);
-                        const retreatCount = retreatEntries.reduce((n, entry) => n + entry.contents.length, 0);
+                        const retreatCount = retreatEntries.reduce((n, entry) => n + entry.contents.length, 0) +
+                            [...candidateResults.values()].reduce((n, result) => n + (result.routed?.length || 0), 0);
                         const casualtyCount = [...candidateResults.values()]
                             .reduce((count, result) => count + result.casualties.length, 0);
                         clashResult.innerText = `${survivorPlayer.name} wins · 💀${casualtyCount} · ⛓${capturedUnits.length} · ↩️${retreatCount}`;
@@ -2227,7 +2283,7 @@
                         const candDesc = group.candidates.map(c =>
                             `P${c.player} ${getPieceLabel(c.pieceType)}`
                         ).join(' vs ');
-                        logAction(`⚔️ <b>COLLISION RESULT</b> (${candDesc}): <b>P${survivor.player} (${survivorPlayer.name})</b> survived · 💀 ${casualtyCount} casualties · ⛓ ${capturedUnits.length} captured · ↩️ ${retreatEntries.reduce((n, entry) => n + entry.contents.length, 0)} retreating.`);
+                        logAction(`⚔️ <b>COLLISION RESULT</b> (${candDesc}): <b>P${survivor.player} (${survivorPlayer.name})</b> survived · 💀 ${casualtyCount} casualties · ⛓ ${capturedUnits.length} captured · ↩️ ${retreatCount} retreating.`);
                         btnProceedBattle.classList.remove('hidden');
                     }, captureOnly ? 0 : 1000);
                 };
@@ -2477,6 +2533,7 @@
             gameState.showResourcesToOthers =
                 document.getElementById('show-resources-to-others').checked;
             gameState.startingArmy = document.getElementById('starting-army').value;
+            gameState.startingProvinceCount = Number(document.getElementById('starting-province-count').value);
             gameState.boardSize = Number(document.getElementById('board-size').value);
             const setupMode = document.querySelector('input[name="setup-mode"]:checked').value;
             if (setupMode === 'custom') {
@@ -2535,7 +2592,7 @@
             invalidateHotseatPreview();
         });
         document.querySelectorAll(
-            '#player-selection-list input[type="checkbox"], #board-size, #map-seed, #resource-mode, #resource-balance, #resource-capitals, #starting-army, ' +
+            '#player-selection-list input[type="checkbox"], #board-size, #map-seed, #resource-mode, #resource-balance, #resource-capitals, #starting-army, #starting-province-count, ' +
             'input[name="progression-mode"]'
         ).forEach(input => input.addEventListener(input.id === 'map-seed' ? 'input' : 'change',
             invalidateHotseatPreview));

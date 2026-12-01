@@ -110,6 +110,7 @@ state.capitalTowerIds = [null, null, null, null];
 state.horde = [false, false, false, false];
 state.deadPieces = [[], [], [], []];
 state.luckyCards = [[], [], [], []];
+state.objectiveIntel = [[], [], [], []];
 state.nextLuckyCardId = 1;
 state.immobilizedUntilRound = [0, 0, 0, 0];
 state.forceMarch = [[], [], [], []];
@@ -162,6 +163,8 @@ const ctx = {
     btnFinishPlan: element(), btnRestart: element(), activePlayerDescEl: element(),
     hintTextEl: element(), btnStartBattle: element(), btnProceedBattle: element(),
     renderBattleLuckyCards() {},
+    renderMercenaryPanel() {},
+    renderMercenaryButton() {},
     useBattleLuckyCard(player, cardId, battleId) {
         battleCardRequest = { player, cardId, battleId };
         return null;
@@ -182,6 +185,7 @@ const ctx = {
         state.phase = startingPosition === 'agreement' ? 'STARTING_POSITION' : 'PLANNING';
         state.startingPosition = startingPosition;
         state.startingProvinces = [null, null, null, null];
+        state.startingProvinceExtras = [[], [], [], []];
         state.startingConfirmed = [false, false, false, false];
         state.diplomacy = ctx.createDiplomacyState();
         state.resourceTrades = [];
@@ -261,7 +265,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/game-state.js')}
     ${readSource('js/diplomacy-rules.js')}
-    return { isPlayerImmobilized, createDiplomacyState, getDiplomacyPair, getPendingAllianceRequests, applyDiplomacyAction,
+    return { isMercenaryActionBlocked, isPlayerImmobilized, createDiplomacyState, getDiplomacyPair, getPendingAllianceRequests, applyDiplomacyAction,
         getPendingResourceTrades, hasPendingPlayerRequests, applyResourceTradeAction };
 }`)(ctx));
 state.diplomacy = ctx.createDiplomacyState();
@@ -290,7 +294,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     return { validatePrisonerPlans, getPlannedPieceContents, isPrisoner, canMoveWholePiece, canMoveHeldUnit,
         getMergedPieceType, getUnitName, getSquarePieces, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
         arePlayersFriendly, putPieceAt, removePieceAt, canUnitsEnterSquare,
-        getAdjacentMoves, getUnitType,
+        getAdjacentMoves, getUnitType, isMercenary, createUnit, isPrisonerOnly,
         releaseAlliancePrisoners, cancelReleasedPrisonerPlans };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
@@ -301,10 +305,15 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/constants.js')}
     ${readSource('js/board-utils.js')}
     ${readSource('js/resource-purchases.js')}
+    ${readSource('js/mercenaries.js')}
+    ${readSource('js/objective-rules.js')}
+    ${readSource('js/mission-rules.js')}
     ${readSource('js/battle-rules.js')}
     function getUnitType(unit) { return unit.type; }
     return { getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
-        purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions };
+        purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions,
+        advanceMercenaryAuction, startMercenaryPurchase, applyMercenaryAuctionAction, placeMercenary,
+        getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks };
 }`)(ctx));
 
 async function run() {
@@ -324,6 +333,7 @@ async function run() {
     document.getElementById('mp-resource-production-interval').value = '2';
     document.getElementById('mp-fog-sight').value = 'large';
     document.getElementById('mp-starting-army').value = 'full';
+    document.getElementById('mp-starting-province-count').value = '1';
     document.getElementById('btn-mp-create').handlers.click();
     await Promise.resolve();
 
@@ -493,6 +503,16 @@ async function run() {
     assert(sync.game.objectives[0].length === 0 && sync.game.objectives[1][0].castleLost,
         'Reconnect snapshots keep Defendor failure private and permanent for its owner');
     state.objectives = savedObjectives;
+    state.objectiveIntel = [
+        [{ type: 'expose-ambition', target: 2, round: 1, objectives: [{ label: 'Host report', points: 3, status: 'in progress' }] }],
+        [{ type: 'expose-ambition', target: 1, round: 1, objectives: [{ label: 'Guest report', points: 4, status: 'completed' }] }],
+        [], []
+    ];
+    guest.emit('data', { type: 'join', name: 'Guest' });
+    const intelSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(intelSync.game.objectiveIntel[0].length === 0 &&
+        intelSync.game.objectiveIntel[1][0].objectives[0].label === 'Guest report',
+        'Reconnect snapshots send only the recipient private objective reports');
     sync.game.capitalTowerIds = [...sync.game.capitalTowerIds];
     sync.game.horde = [...sync.game.horde];
     assert(sync.game.board[0][0].id === 'guest-piece' &&
@@ -592,6 +612,33 @@ async function run() {
         usedCardSync.game.luckyCards[1].length === 0, 'Card use and public effects synchronize');
     guest.emit('data', cardMessage);
     assert(state.immobilizedUntilRound[0] === 5, 'Replayed requests cannot reuse cards');
+    const priorReports = state.objectiveIntel[1].length;
+    state.luckyCards[1].push({ id: 'guest-expose', type: 'expose-ambition' });
+    const exposeMessage = { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-expose', target: 1 };
+    guest.emit('data', { ...exposeMessage, round: 3 });
+    assert(state.objectiveIntel[1].length === priorReports, 'Stale reveal requests create no reports');
+    guest.emit('data', exposeMessage);
+    const revealedSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(state.luckyCards[1].length === 0 &&
+        state.objectiveIntel[1].at(-1).objectives[0].label === 'Host secret' &&
+        revealedSync.game.objectiveIntel[1].length === priorReports + 1 &&
+        revealedSync.game.objectives[0].length === 0 &&
+        !JSON.stringify(revealedSync).includes('Host report'),
+        'The host resolves guest reveals and synchronizes only their reports, not the target objective list or other reports');
+    guest.emit('data', exposeMessage);
+    assert(state.objectiveIntel[1].length === priorReports + 1, 'Replayed reveals cannot create another report');
+    const originalHostBatch = state.missionBatches[0];
+    state.missionBatches[0] = {
+        missions: [{ kind: 'avoid-kill', targetUnit: { name: 'Host Queen' }, points: 2, status: 'active' }]
+    };
+    state.luckyCards[1].push({ id: 'guest-mission-intel', type: 'steal-mission-plans' });
+    guest.emit('data', { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-mission-intel', target: 1 });
+    const missionIntelSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(state.luckyCards[1].length === 0 &&
+        missionIntelSync.game.objectiveIntel[1].at(-1).objectives[0].label === 'Keep your Host Queen alive' &&
+        missionIntelSync.game.missionBatches[0] === null,
+        'Guest mission reveals save a private report without exposing the target mission batch');
+    state.missionBatches[0] = originalHostBatch;
     state.phase = 'RESOLVING';
     const battleCardMessage = {
         type: 'battle-card', gameId: 1, round: 4, cardId: 'guest-ward', battleId: 'battle-valid',
@@ -966,6 +1013,11 @@ async function run() {
     assert(document.getElementById('btn-mp-start').disabled,
         'Changing starting army invalidates the preview');
     startingArmy.value = 'full';
+    const provinceCount = document.getElementById('mp-starting-province-count');
+    provinceCount.value = '2';
+    provinceCount.handlers.change();
+    assert(document.getElementById('btn-mp-start').disabled,
+        'Changing starting province count invalidates the preview');
     document.getElementById('btn-mp-generate-map').handlers.click();
     document.getElementById('btn-mp-start').handlers.click();
     assert(starts === 3 && state.phase === 'STARTING_POSITION',
@@ -985,6 +1037,11 @@ async function run() {
     assert(state.startingProvinces[1] === null, 'Guests can deselect before confirmation');
     guest.emit('data', { type: 'starting-province', gameId: 3, province: 5 });
     guest.emit('data', { type: 'starting-confirm', gameId: 3 });
+    assert(!state.startingConfirmed[1], 'Guests must choose the configured number of provinces');
+    guest.emit('data', { type: 'starting-province', gameId: 3, province: 7 });
+    multiplayer.requestStartingProvince(7);
+    assert(state.startingProvinces[0] === null, 'Extra provinces are also exclusive claims');
+    guest.emit('data', { type: 'starting-confirm', gameId: 3 });
     assert(state.startingConfirmed[1] && agreementsFinished === 0,
         'One confirmation must wait for the other players');
     guest.emit('data', { type: 'starting-province', gameId: 3, province: 6 });
@@ -1001,7 +1058,13 @@ async function run() {
         'Rejoining guests must recover their province and confirmation');
     assert(agreementSync.game.startingArmy === 'full',
         'Rejoining guests must recover the host-selected starting army');
+    assert(agreementSync.game.startingProvinceCount === 2 &&
+        agreementSync.game.startingProvinceExtras[1][0] === 7,
+        'Rejoining guests recover the province count and extra claims');
     multiplayer.requestStartingProvince(6);
+    multiplayer.requestStartingConfirmation();
+    assert(agreementsFinished === 0, 'Host must also select every starting province');
+    multiplayer.requestStartingProvince(8);
     multiplayer.requestStartingConfirmation();
     assert(agreementsFinished === 1 && state.phase === 'PLANNING',
         'The final confirmation begins play exactly once');
@@ -1047,6 +1110,117 @@ async function run() {
         'An eliminated host still enforces the deadline for surviving players');
     ctx.PlanningTimer.stop();
 
+    state.round = 3;
+    state.phase = 'PLANNING';
+    state.activePlayers = [true, true, false, false];
+    state.eliminated = [false, false, true, true];
+    state.committed = [false, false, false, false];
+    state.plans = [[], [], [], []];
+    state.movementPaths = [[], [], [], []];
+    state.mercenaryContracts = [];
+    state.mercenaryAuction = null;
+    state.nextMercenaryAuctionId = 1;
+    state.mercenaryPlanRevisions = [0, 0, 0, 0];
+    state.resourceTrades = [];
+    state.sieges = [];
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    for (let index = 0; index < 2; index++) {
+        state.board[index * 4][0] = {
+            id: `mercenary-target-${index}`, player: index + 1, type: 'r',
+            contents: [{
+                id: `mercenary-tower-${index}`, player: index + 1, type: 'r',
+                resourceStockpile: { gold: 50, food: 50, horse: 50, metal: 50, wood: 50, stone: 50 }
+            }]
+        };
+    }
+    ctx.refreshResourceTotals();
+    state.planningTimeSeconds = 10;
+    ctx.PlanningTimer.start();
+    const beforeAuctionDeadline = state.planningDeadline;
+    guest.open = true;
+    relay.handlers.connection(guest);
+    guest.emit('data', { type: 'join', name: 'Guest' });
+    guest.emit('data', { type: 'mercenary', action: 'start', companyId: 'A', gameId: 2, round: 3 });
+    assert(!state.mercenaryAuction, 'Mercenary requests reject stale match identities');
+    guest.emit('data', { type: 'mercenary', action: 'start', companyId: 'A', gameId: 3, round: 3, player: 1 });
+    const mercenaryAuctionId = state.mercenaryAuction.id;
+    assert(state.mercenaryAuction.initiator === 2 && state.planningDeadline === beforeAuctionDeadline &&
+        state.mercenaryAuction.startedAt === now,
+        'The authenticated initiator starts an auction without adding fixed planning time');
+    assert(document.getElementById('planning-countdown').innerText === '0:10',
+        'Starting the auction immediately pauses the planning countdown');
+    await multiplayer.toggleCommit();
+    assert(!state.committed[0], 'The host cannot commit during an auction');
+    const handBeforeAuction = state.luckyCards[1].length;
+    guest.emit('data', { type: 'purchase', action: 'lucky', gameId: 3, round: 3 });
+    guest.emit('data', { type: 'commit', plan: [], gameId: 3, round: 3 });
+    assert(state.luckyCards[1].length === handBeforeAuction && !state.committed[1],
+        'The host blocks purchases and commitments from guests during an auction');
+    const mercenarySync = JSON.parse(JSON.stringify(guest.sent.filter(message => message.type === 'sync').at(-1)));
+    guest.close();
+    guest.open = true;
+    relay.handlers.connection(guest);
+    guest.emit('data', { type: 'join', name: 'Guest' });
+    const rejoinedAuction = guest.sent.filter(message => message.type === 'sync').at(-1).game.mercenaryAuction;
+    assert(rejoinedAuction.id === mercenaryAuctionId && rejoinedAuction.deadline === mercenarySync.game.mercenaryAuction.deadline,
+        'Rejoining retains the exact auction identity and invitation deadline');
+    await multiplayer.requestMercenaryAction('accept', null, mercenaryAuctionId);
+    now += 10000;
+    scheduledTimeouts.filter(timeout => !timeout.cleared && timeout.delay === 10000).at(-1).callback();
+    assert(state.mercenaryAuction.stage === 'bidding', 'The host advances invitations using its own timer');
+    assert(document.getElementById('planning-countdown').innerText === '0:10' && !ctx.PlanningTimer.expired(),
+        'The planning countdown stays paused through invitations');
+    const biddingDeadline = state.mercenaryAuction.deadline;
+    await multiplayer.requestMercenaryAction('bid', null, mercenaryAuctionId);
+    assert(state.mercenaryAuction.deadline === biddingDeadline + 3000,
+        'The host extends the deadline for its own bid');
+    guest.emit('data', { type: 'mercenary', action: 'bid', auctionId: mercenaryAuctionId, bidGold: 2, gameId: 3, round: 3 });
+    assert(state.mercenaryAuction.leader === 2 && state.mercenaryAuction.extraGold === 2,
+        'Host and guest bids share one serialized increasing gold price');
+    assert(state.mercenaryAuction.deadline === biddingDeadline + 6000 &&
+        guest.sent.filter(message => message.type === 'sync').at(-1).game.mercenaryAuction.deadline === biddingDeadline + 6000,
+        'The guest bid extends the deadline and the host synchronizes it');
+    ctx.PlanningTimer.refresh();
+    assert(document.getElementById('planning-countdown').innerText === '0:10',
+        'Bids do not alter the paused planning countdown');
+    now += 21000;
+    scheduledTimeouts.filter(timeout => !timeout.cleared && timeout.delay === 21000).at(-1).callback();
+    assert(!state.mercenaryAuction && state.resources[1].gold === 42 &&
+        state.mercenaryContracts[0].pendingPlacement,
+        'The host settles the timed auction once and charges the full winning cost');
+    assert(state.planningDeadline === beforeAuctionDeadline + 31000 &&
+        document.getElementById('planning-countdown').innerText === '0:10',
+        'Settlement resumes the planning countdown with the exact pre-auction time');
+    const mercenaryPendingSync = JSON.parse(JSON.stringify(guest.sent.filter(message => message.type === 'sync').at(-1)));
+    now += 1000;
+    ctx.PlanningTimer.refresh();
+    assert(document.getElementById('planning-countdown').innerText === '0:09',
+        'The planning countdown decreases again after settlement');
+    guest.emit('data', { type: 'mercenary', action: 'place', companyId: 'A',
+        targetId: 'mercenary-target-0', gameId: 3, round: 3 });
+    assert(state.mercenaryContracts[0].pendingPlacement, 'Guests cannot deploy into another player army');
+    guest.emit('data', { type: 'mercenary', action: 'place', companyId: 'A',
+        targetId: 'mercenary-target-1', gameId: 3, round: 3 });
+    assert(!state.mercenaryContracts[0].pendingPlacement && state.board[4][0].contents.at(-1).mercenaryCompany === 'A',
+        'A guest deploys the paid company through its authenticated room slot');
+    const mercenaryPlacedSync = JSON.parse(JSON.stringify(guest.sent.filter(message => message.type === 'sync').at(-1)));
+    guest.emit('data', { type: 'draft', plan: [], gameId: 3, round: 3, mercenaryPlanRevision: 0 });
+    assert(guest.sent.some(message => message.type === 'notice' && message.text.includes('composition changed')),
+        'In-flight stale drafts cannot resurrect orders cancelled by deployment');
+
+    state.round = 6;
+    ctx.PlanningTimer.start();
+    await multiplayer.requestMercenaryAction('start', 'B');
+    now += 10000;
+    scheduledTimeouts.filter(timeout => !timeout.cleared && timeout.delay === 10000).at(-1).callback();
+    assert(state.mercenaryContracts.some(contract => contract.companyId === 'B' && contract.pendingPlacement));
+    now = state.planningDeadline;
+    ctx.PlanningTimer.refresh();
+    assert(state.board[0][0].contents.at(-1).mercenaryCompany === 'B' &&
+        !state.mercenaryContracts.some(contract => contract.pendingPlacement),
+        'Planning expiry automatically places paid mercenaries before resolving the round');
+    ctx.PlanningTimer.stop();
+
     document.getElementById('mp-code').value = 'ABCDE';
     document.getElementById('btn-mp-join').handlers.click();
     await Promise.resolve();
@@ -1066,11 +1240,43 @@ async function run() {
     relay.connection.emit('data', sharedSync);
     assert(ctx.getPiecesAt(0, 0).length === 2 && state.pendingSpoils.id === 'shared-spoils' &&
         state.pendingSpoils.choices[1] === 2, 'Rejoining guests recover shared cells and in-progress votes');
+    relay.connection.emit('data', mercenarySync);
+    assert(state.mercenaryAuction.id === mercenaryAuctionId &&
+        ctx.isMercenaryActionBlocked(2), 'Guest snapshots restore the global auction lock');
+    assert(document.getElementById('planning-countdown').innerText === '0:10',
+        'Rejoining restores the paused planning countdown using host time');
+    now += 11000;
+    ctx.PlanningTimer.refresh();
+    assert(document.getElementById('planning-countdown').innerText === '0:10' && !ctx.PlanningTimer.expired(),
+        'Guest planning remains paused even after the original deadline passes');
+    await multiplayer.requestMercenaryAction('accept', null, mercenaryAuctionId);
+    const mercenaryRequest = relay.connection.sent.at(-1);
+    assert(mercenaryRequest.type === 'mercenary' && mercenaryRequest.auctionId === mercenaryAuctionId &&
+        mercenaryRequest.gameId === 3 && mercenaryRequest.round === 3,
+        'Guest mercenary decisions carry auction, match, and round identities');
+    relay.connection.emit('data', mercenaryPendingSync);
+    assert(!state.mercenaryAuction && state.mercenaryContracts[0].pendingPlacement &&
+        ctx.isMercenaryActionBlocked(2) && !ctx.isMercenaryActionBlocked(1),
+        'Rejoin restores mandatory winner-only merge selection without blocking the other players');
+    assert(document.getElementById('planning-countdown').innerText === '0:10',
+        'The settlement snapshot resumes planning with the preserved remaining time');
+    state.plans[1] = [{ pieceId: 'obsolete-merge-order' }];
+    relay.connection.emit('data', mercenaryPlacedSync);
+    assert(!ctx.isMercenaryActionBlocked(2) && !state.plans[1].length &&
+        state.board[4][0].contents.at(-1).mercenaryExpiresRound === 15,
+        'Deployment snapshots remove stale local orders and preserve contract metadata');
+    relay.connection.emit('data', sharedSync);
     const luckyReconnectSync = JSON.parse(JSON.stringify(sharedSync));
     luckyReconnectSync.game.luckyCards = [[], [{ id: 'rejoined-card', type: 'steal' }], [], []];
+    luckyReconnectSync.game.objectiveIntel = [[], [{
+        type: 'expose-ambition', target: 1, round: 1,
+        objectives: [{ label: 'Restored report', points: 4, status: 'in progress' }]
+    }], [], []];
     luckyReconnectSync.game.immobilizedUntilRound = [0, 2, 0, 0];
     state.plans[1] = [...guestPlan];
     relay.connection.emit('data', luckyReconnectSync);
+    assert(state.objectiveIntel[1][0].objectives[0].label === 'Restored report' &&
+        state.objectiveIntel[0].length === 0, 'Guests restore their private objective reports on rejoin');
     assert(state.luckyCards[1][0].id === 'rejoined-card' && state.immobilizedUntilRound[1] === 2 &&
         state.plans[1].length === 0, 'Rejoining restores private cards and immobilization without resurrecting movement');
     multiplayer.requestLuckyCard('rejoined-card', 'gold');
@@ -1134,6 +1340,8 @@ async function run() {
     relay.connection.emit('data', agreementSync);
     assert(state.phase === 'STARTING_POSITION' && state.startingConfirmed[1] &&
         state.startingProvinces[1] === 5, 'Clients must restore authoritative agreement state');
+    assert(state.startingProvinceCount === 2 && state.startingProvinceExtras[1][0] === 7,
+        'Clients restore the configured count and extra starting provinces');
     multiplayer.requestStartingProvince(null);
     multiplayer.requestStartingConfirmation();
     const requests = relay.connection.sent.slice(-2);

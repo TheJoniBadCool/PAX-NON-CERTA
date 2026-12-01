@@ -56,7 +56,7 @@ const context = vm.createContext({
 'capital-rules',
     'movement-rules', 'planning-rules', 'battle-rules', 'siege-rules', 'retreat-rules', 'prisoner-rules',
     'objective-rules', 'mission-rules', 'board-renderer', 'resource-purchases', 'status-ui', 'battle-ui',
-    'province-food', 'allied-resolution', 'path-planning', 'game']
+    'province-food', 'allied-resolution', 'path-planning', 'mercenaries', 'game']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.captureLog = text => logs.push(text);
 context.captureAlliedBattle = sides => alliedBattles.push(copy(sides));
@@ -276,6 +276,15 @@ async function run() {
     for (let player = 1; player <= 4; player++) {
         assert.equal(api.getVisiblePiece(4, 4, player).player, player, 'Clicking prioritizes the viewer’s own army');
     }
+    Object.assign(api.getPieceAt(4, 4, 1).contents[0], {
+        mercenaryCompany: 'A', mercenaryExpiresRound: state.round + 12, name: 'Mercenary Company A'
+    });
+    api.renderBoard();
+    const mercenaryBadges = getElement('board').children[4 * 12 + 4].children
+        .flatMap(child => child.children).filter(child => child.className === 'mercenary-board-badge');
+    assert.equal(mercenaryBadges.length, 1, 'Only the shared army containing a mercenary receives a gold marker');
+    assert.equal(mercenaryBadges[0].innerText, '$');
+    assert(mercenaryBadges[0].title.includes('12 turns remaining'));
 
     reset();
     ally(1, 2);

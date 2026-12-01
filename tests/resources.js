@@ -353,6 +353,7 @@ for (const size of [12, 16]) {
         biomes: Array.from({ length: size }, () => Array(size).fill('mountain')),
         provinceResources: Array.from({ length: 16 }, () => [])
     };
+    map.biomes[1][0] = 'plains';
     map.provinceResources[0] = [
         { type: 'food', productionChance: 100, row: 0, column: 0 },
         { type: 'wood', productionChance: 100, row: 0, column: 1 },

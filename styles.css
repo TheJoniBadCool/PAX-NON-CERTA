@@ -288,7 +288,7 @@
             box-shadow: 0 0 12px rgba(255,255,255,0.2);
         }
 
-        .player-card:has(details[open]) { z-index: 21; }
+        .player-card:has(details[open], .mercenary-shop-overlay:not(.hidden)) { z-index: 21; }
 
         .private-chat-button {
             flex: 0 0 auto;
@@ -749,7 +749,8 @@
 
         .square.sq-fog::before { opacity: .12; }
 
-        .square.sq-mission-target {
+        .square.sq-mission-target,
+        .square.sq-mercenary-target {
             outline: 3px solid #facc15;
             outline-offset: -3px;
         }
@@ -965,6 +966,92 @@
         }
         .lucky-card-button svg { width: 32px; height: 32px; }
         .lucky-card-button:disabled { opacity: .45; cursor: not-allowed; }
+        .mercenary-shop-button svg { width: 24px; height: 24px; }
+        .mercenary-shop-button.mercenaries-available {
+            color: #facc15;
+            background: rgba(234, 179, 8, .18);
+            box-shadow: 0 0 8px rgba(234, 179, 8, .5);
+        }
+        .modal-overlay.mercenary-overlay {
+            z-index: 4000;
+            background: rgba(0, 0, 0, .12);
+            backdrop-filter: none;
+            align-items: flex-start;
+            justify-content: flex-end;
+            padding: 16px;
+        }
+        .modal-card.mercenary-panel { width: min(460px, 100%); max-height: 85vh; overflow-y: auto; }
+        .modal-overlay.mercenary-auction-overlay { align-items: center; justify-content: center; }
+        .mercenary-auction-overlay .mercenary-panel { width: min(320px, 100%); box-sizing: border-box; }
+        .mercenary-auction-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+        .mercenary-auction-row strong, .mercenary-auction-player { display: inline-flex; align-items: center; gap: .35rem; }
+        .mercenary-auction-clock, .mercenary-auction-status { text-align: center; }
+        .mercenary-auction-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
+        .mercenary-auction-actions button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-width: 48px; min-height: 44px; }
+        .mercenary-auction-actions svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+        .modal-overlay.mercenary-shop-overlay {
+            position: absolute;
+            inset: auto 0 100% auto;
+            display: block;
+            width: 20rem;
+            max-width: 80vw;
+            padding: 0;
+            background: transparent;
+        }
+        .player-p1 .mercenary-shop-overlay,
+        .player-p2 .mercenary-shop-overlay { left: 0; right: auto; }
+        .mercenary-shop-overlay .mercenary-panel {
+            box-sizing: border-box;
+            width: 100%;
+            max-height: min(24rem, 60vh);
+            padding: .5rem;
+            gap: .5rem;
+            background: var(--bg-dark);
+        }
+        .mercenary-shop-overlay .modal-header { padding-bottom: .4rem; }
+        .mercenary-shop-overlay h2 { margin: 0; font-size: .95rem; }
+        .mercenary-header-actions { display: flex; align-items: center; gap: .5rem; }
+        .mercenary-header-actions [data-mercenary-close] {
+            border: 0;
+            background: transparent;
+            color: var(--text-muted);
+            font-size: 1.25rem;
+            cursor: pointer;
+        }
+        .mercenary-panel .modal-body { display: grid; gap: 10px; }
+        .mercenary-panel p { margin: 0; }
+        .mercenary-placement-option { display: flex; align-items: stretch; gap: .5rem; }
+        .mercenary-placement-option [data-mercenary-action="place"] { flex: 1; text-align: left; }
+        .mercenary-placement-option [data-mercenary-action="locate"] { display: grid; place-items: center; min-width: 36px; min-height: 36px; cursor: pointer; }
+        .mercenary-placement-option svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+        .mercenary-help { font-size: .75rem; color: var(--text-muted); font-weight: normal; }
+        .mercenary-company { display: flex; align-items: center; gap: .6rem; }
+        .mercenary-company-info { display: grid; gap: .25rem; font-size: .75rem; }
+        .mercenary-availability { display: flex; align-items: center; gap: .4rem; color: var(--text-muted); }
+        .mercenary-hire-icon { display: flex; align-items: center; gap: .2rem; }
+        .mercenary-hire-icon svg { width: 28px; height: 28px; fill: currentColor; }
+        .mercenary-coin {
+            width: .9rem;
+            height: .9rem;
+            border-radius: 50%;
+            background: #eab308;
+            border: 2px solid #854d0e;
+        }
+        .mercenary-company button:disabled { filter: grayscale(1); opacity: .4; cursor: not-allowed; }
+        .mercenary-badge, .mercenary-board-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 1px solid #854d0e;
+            color: #713f12;
+            background: #facc15;
+            font: bold 12px sans-serif;
+        }
+        .mercenary-badge { position: absolute; right: 0; bottom: 0; }
+        .mercenary-board-badge { position: absolute; left: 2px; top: 2px; z-index: 5; }
         .lucky-card-entry:has(.lucky-card-targets:not(.hidden)) { flex-basis: 100%; }
         .lucky-card-targets { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
         .lucky-card-targets > span { flex-basis: 100%; font-size: .8rem; }
@@ -2288,6 +2375,18 @@
         .held-piece-button:hover {
             border-color: #f59e0b;
             background: rgba(245, 158, 11, 0.18);
+        }
+
+        .held-piece-button.inspected-unit {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: default;
+        }
+
+        .held-piece-button.inspected-unit:hover {
+            border-color: transparent;
+            background: transparent;
         }
 
         .held-piece-button.pending {

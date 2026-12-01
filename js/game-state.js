@@ -18,7 +18,9 @@ class GameState {
         this.phase = 'PLANNING';
         this.startingPosition = 'agreement';
         this.startingArmy = 'default';
+        this.startingProvinceCount = 1;
         this.startingProvinces = [null, null, null, null];
+        this.startingProvinceExtras = [[], [], [], []];
         this.startingConfirmed = [false, false, false, false];
         this.activePlayers = [true, true, true, true];
         this.plans = [[], [], [], []];
@@ -69,10 +71,21 @@ class GameState {
         this.resources = createResourceStockpiles();
         this.lastResourceProductionRound = null;
         this.luckyCards = [[], [], [], []];
+        this.objectiveIntel = [[], [], [], []];
         this.nextLuckyCardId = 1;
         this.immobilizedUntilRound = [0, 0, 0, 0];
         this.forceMarch = [[], [], [], []];
+        this.mercenaryContracts = [];
+        this.mercenaryAuction = null;
+        this.nextMercenaryAuctionId = 1;
+        this.mercenaryPlanRevisions = [0, 0, 0, 0];
     }
+}
+
+function isMercenaryActionBlocked(player) {
+    return Boolean(gameState.multiplayer && (gameState.mercenaryAuction ||
+        gameState.mercenaryContracts?.some(contract =>
+            contract.player === player && contract.pendingPlacement)));
 }
 
 function isPlayerImmobilized(player) {

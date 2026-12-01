@@ -58,13 +58,23 @@ const LUCKY_CARD_TYPES = {
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 15 16 5l12 10v13h-9v-8h-6v8H4Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M9 10V5h5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
         description: 'Choose one of your retreating armies. Set its return timer to 0; it attempts to re-enter after this round resolves. If no square is available, it waits under the normal retreat rules.'
     },
+    'expose-ambition': {
+        label: 'Expose Ambition',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+        description: 'Choose another active, non-eliminated player, including allies. Privately save a snapshot of one random main objective. Repeated uses may reveal the same objective.'
+    },
+    'steal-mission-plans': {
+        label: 'Steal Mission Plans',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3h18v26H7ZM11 9h10m-10 7h10m-10 7h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+        description: 'Choose another active, non-eliminated player, including allies. Privately save a snapshot of all their current temporary objectives, not completed history or future replacements.'
+    },
     intercept: {
         label: 'Intercept Messenger',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m4 9 12 9L28 9M19 23l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         description: 'Secretly read new private messages to and from one other player this round and the next two rounds. Online games with at least three players only.'
     },
     harass: {
-        label: 'Harrass',
+        label: 'Harass',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16h17m-6-6 6 6-6 6M22 6h6v20h-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         description: 'Choose a visible hostile player piece. One random non-prisoner, non-Tower unit retreats for three rounds and gains the normal Routed penalty.'
     },
@@ -207,6 +217,7 @@ function renderLuckyCardBack(withPlus = false) {
 
 function canUseLuckyCards(player) {
     return Number.isInteger(player) && player >= 1 && player <= 4 &&
+        !isMercenaryActionBlocked(player) &&
         gameState.activePlayers[player - 1] && !gameState.eliminated[player - 1] &&
         (gameState.multiplayer
             ? ['PLANNING', 'COMMITTED'].includes(gameState.phase) && !gameState.committed[player - 1]
@@ -276,6 +287,28 @@ function useLuckyCard(player, cardId, target) {
         });
         refreshResourceTotals();
         logAction(`Player ${player} used Resources Burglar and stole all resources from Player ${target}.`);
+    } else if (card.type === 'expose-ambition' || card.type === 'steal-mission-plans') {
+        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+            !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
+            return 'Choose another active, non-eliminated player.';
+        }
+        const main = card.type === 'expose-ambition';
+        const available = main ? gameState.objectives[target - 1] :
+            gameState.missionBatches[target - 1]?.missions || [];
+        if (!available.length) {
+            return main ? 'That player has no main objectives to reveal.' :
+                'That player has no current temporary objectives to reveal.';
+        }
+        const selected = main ? [available[Math.floor(Math.random() * available.length)]] : available;
+        gameState.objectiveIntel[player - 1].push({
+            type: card.type, target, round: gameState.round,
+            objectives: selected.map(objective => ({
+                label: main ? getObjectiveLabel(objective, target) : getMissionLabel(objective),
+                points: objective.points,
+                status: main ? (objective.completed ? 'completed' : 'not completed') : objective.status
+            }))
+        });
+        logAction(`Player ${player} used ${LUCKY_CARD_TYPES[card.type].label} on Player ${target}.`);
     } else if (card.type === 'intercept') {
         if (!gameState.multiplayer || gameState.activePlayers.filter(Boolean).length < 3) {
             return 'Intercept Messenger requires an online game with at least three players.';
@@ -452,7 +485,7 @@ function useBattleLuckyCard(player, cardId, battleId) {
 function getPlayerUnitCount(player, type) {
     let count = 0;
     const countUnits = units => units.filter(unit =>
-        (unit.originalPlayer || unit.player) === player && getUnitType(unit) === type).length;
+        (unit.originalPlayer || unit.player) === player && getUnitType(unit) === type && !isMercenary(unit)).length;
     gameState.board.forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece => {
         count += countUnits(getPieceContents(piece));
     })));
@@ -592,6 +625,7 @@ function getPurchaseConditions(player, action, targetId = null, options = {}) {
     add('Active player', validPlayer);
     if (!options.ignoreTurn) {
         add('Planning', ['PLANNING', 'COMMITTED'].includes(gameState.phase));
+        add('No auction or pending mercenary placement', !isMercenaryActionBlocked(player));
         if (gameState.multiplayer) add('Plan unlocked', !gameState.committed[player - 1]);
     }
     if (!validPlayer) return conditions;
@@ -609,6 +643,7 @@ function getPurchaseConditions(player, action, targetId = null, options = {}) {
         const target = targetId === null ? null : findOwnedUnit(player, targetId, true);
         add('Unit in owned Castle', target && getUnitType(target.unit) !== 'r');
         add('Unarmoured', target && Math.floor(Number(target.unit.armour) || 0) === 0);
+        add('Not a mercenary', target && !isMercenary(target.unit));
     } else if (action === 'castle') {
         const target = targetId === null ? null : findOwnedUnit(player, targetId, true);
         add('Owned Castle', target && getUnitType(target.unit) === 'r');
@@ -722,7 +757,7 @@ function renderResourcePurchaseOptions(player) {
             .forEach(piece => getPieceContents(piece).filter(unit => !isPrisoner(unit)).forEach(unit => {
                 if (getUnitType(unit) === 'r') {
                     castles.push({ unit, province: getProvinceIndex(r, c, gameState.boardSize) });
-                } else {
+                } else if (!isMercenary(unit)) {
                     armourUnits.push(unit);
                 }
             }))));
@@ -754,6 +789,9 @@ function renderResourcePurchaseOptions(player) {
         });
     });
     add('lucky', null, 'Lucky Card');
+    if (gameState.multiplayer) {
+        options.push(`<button type="button" class="resource-purchase-button" data-mercenary-open${isMercenaryActionBlocked(player) || gameState.committed[player - 1] ? ' disabled' : ''}>Mercenaries</button>`);
+    }
     return options.join('');
 }
 

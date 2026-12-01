@@ -47,8 +47,13 @@ function initializeObjectives() {
         const choices = [
             () => ({ kind: 'expansionist', label: 'Expansionist: hold more provinces than any other player' }),
             () => {
-                const resource = choose(RESOURCE_TYPES);
-                return { kind: 'monopolist', resourceType: resource.key, label: `Monopolist: control all ${resource.label} production sites` };
+                const resourceTypes = [choose(RESOURCE_TYPES)];
+                resourceTypes.push(choose(RESOURCE_TYPES.filter(resource =>
+                    resource.key !== resourceTypes[0].key)));
+                const labels = resourceTypes.map(type =>
+                    RESOURCE_TYPES.find(resource => resource.key === type.key).label);
+                return { kind: 'monopolist', resourceTypes: resourceTypes.map(type => type.key),
+                    label: `Monopolist: control all ${labels.join(' and ')} production sites` };
             },
             () => ({ kind: 'richest', label: 'Richest: have the largest gold stockpile' }),
             () => ({ kind: 'army', label: 'Powerful: have the most living combat units' }),
@@ -82,6 +87,31 @@ function initializeObjectives() {
                 if (pacifist >= 0) choices.splice(pacifist, 1);
             }
         }
+        objectives.push(
+            {
+                kind: 'royal-death-penalty',
+                royalType: 'k',
+                unitIds: royalUnits.filter(unit => unit.type === 'k').map(unit => unit.id),
+                label: 'Your King dies',
+                points: -5,
+                completed: false
+            },
+            {
+                kind: 'royal-death-penalty',
+                royalType: 'q',
+                unitIds: royalUnits.filter(unit => unit.type === 'q').map(unit => unit.id),
+                label: 'Your Queen dies',
+                points: -5,
+                completed: false
+            },
+            {
+                kind: 'capital-loss-penalty',
+                castleId: gameState.capitalTowerIds[index],
+                label: 'You lose your capital',
+                points: -5,
+                completed: false
+            }
+        );
         return objectives;
     });
     gameState.scores = gameState.objectives.map(objectives =>
@@ -104,11 +134,18 @@ function recordPacifistBattle(group) {
             .forEach(defender => recordPacifistAttack(attacker.player, defender.player)));
 }
 
-function recordDefendorCastleLoss(player) {
+function recordDefendorCastleLoss(player, castleId = null) {
     if (player < 1 || player > PLAYERS.length) return;
     gameState.objectives[player - 1].forEach(objective => {
         if (objective.kind === 'defendor') objective.castleLost = true;
     });
+    if (castleId !== null) {
+        gameState.objectives.forEach(objectives => objectives.forEach(objective => {
+            if (objective.kind === 'capital-loss-penalty' && objective.castleId === castleId) {
+                objective.completed = true;
+            }
+        }));
+    }
 }
 
 function getBuilderProgress(playerId) {
@@ -184,6 +221,14 @@ function updateObjectiveScores() {
                 case 'death':
                     objective.completed = !livingUnitIds.has(objective.unitId);
                     break;
+                case 'royal-death-penalty':
+                    objective.completed ||= (objective.unitIds || []).some(unitId =>
+                        !livingUnitIds.has(unitId));
+                    break;
+                case 'capital-loss-penalty':
+                    objective.completed ||= Boolean(objective.castleId &&
+                        castleOwners.get(objective.castleId) !== index + 1);
+                    break;
                 case 'clean-dynasty': {
                     const royals = objective.royalUnits || [];
                     objective.completed = royals.some(unit => unit.type === 'k') &&
@@ -232,9 +277,11 @@ function updateObjectiveScores() {
                 case 'monopolist': {
                     const sites = gameState.provinceResources.flatMap((_, province) =>
                         getProvinceResources(gameState.provinceResources, province)
-                            .filter(resource => resource.type === objective.resourceType)
-                            .map(() => provinceOwners[province]));
-                    objective.completed = sites.length > 0 && sites.every(owner => owner === index + 1);
+                            .filter(resource => objective.resourceTypes.includes(resource.type))
+                            .map(resource => ({ type: resource.type, owner: provinceOwners[province] })));
+                    objective.completed = objective.resourceTypes.every(type =>
+                        sites.some(site => site.type === type)) &&
+                        sites.every(site => site.owner === index + 1);
                     break;
                 }
                 case 'bounty':

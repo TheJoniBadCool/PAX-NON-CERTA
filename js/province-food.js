@@ -12,6 +12,7 @@ function reconcileProvinceFood() {
 
 function canRefillProvinceFood(player, province) {
     return Number.isInteger(province) && province >= 0 && province < 16 &&
+        !isMercenaryActionBlocked(player) &&
         player >= 1 && player <= 4 && gameState.activePlayers[player - 1] &&
         !gameState.eliminated[player - 1] &&
         ['PLANNING', 'COMMITTED'].includes(gameState.phase) &&
@@ -58,7 +59,9 @@ function rebelProvince(province, owner, completedRound) {
                 queueRetreat(player, prisoners.map(restorePrisoner), [r, c], true, completedRound);
             });
             if (remainingTowers.length) {
-                if (typeof recordDefendorCastleLoss === 'function') recordDefendorCastleLoss(owner);
+                if (typeof recordDefendorCastleLoss === 'function') {
+                    remainingTowers.forEach(unit => recordDefendorCastleLoss(owner, unit.castleId));
+                }
                 piece.player = REBEL_PLAYER_ID;
                 piece.contents = remainingTowers.map(unit => ({ ...unit, player: REBEL_PLAYER_ID }));
                 piece.type = 'r';

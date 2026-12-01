@@ -56,6 +56,7 @@ chess rules.
   - The placement board keeps square, equally sized cells at either board size; scroll the modal to reach the full board on smaller screens.
   - Generate Map displays biomes, province ownership, and resources directly on the placement grid behind the pieces. Piece edits preserve the map.
   - Editor tools paint any biome, erase pieces, and add/update or erase resource sites anywhere, including mountains. Different resource types can share a square; each site has its own 0–100% production probability and produces independently for its province owner unless raided.
+  - Every castle needs a cardinally adjacent non-mountain square in its own province for its gate. The editor identifies blocked castles and prevents confirming placement until the map or placement is changed.
   - Seed and generation-setting changes preserve manual edits. Generate Map explicitly replaces terrain/resources after confirmation.
   - Saved sandbox setups retain the complete map, probabilities, seed, and army; multiplayer uses the same edited map.
   - Reset clears pieces without changing terrain/resources; Confirm Placement can start any army composition, including an empty board. Without generation, the editor starts from blank plains.
@@ -134,8 +135,8 @@ chess rules.
   If the Tower also sallies, resolve the sally first and continue the assault
   only with surviving participating stacks that still contain a combat Pawn.
 - Direct allies share province and troop sight, including Bishop and sight-size
-  effects. Allied troops are visible in forests; enemy forest concealment stays
-  unchanged. Vision is not transitive, and ends when war is declared or an ally
+  effects. Allied troops are visible in forests; enemy forest concealment can
+  be broken by the viewer's adjacent Bishop. Vision is not transitive, and ends when war is declared or an ally
   is eliminated. Private plans and objectives are not shared. Resource balance
   visibility is a host-selected setting; hidden balances are not sent to guests.
 - Allies on one combat side combine strength against common enemies; each side
@@ -164,6 +165,57 @@ chess rules.
 - Shared cells, per-owner hill history, and pending negotiations are included in
   multiplayer state. New games clear pending prisoner recipients and negotiations.
   Resources, objectives, and victory conditions remain per-player and unchanged.
+
+### Mercenaries (Multiplayer only)
+
+- One shared pool contains Company A (Pawn, turns 3, 15, 27, ...), B (Horse,
+  turns 6, 18, 30, ...), C (Pawn, turns 9, 21, 33, ...), and D (Horse,
+  turns 12, 24, 36, ...). Purchases are allowed only on these scheduled turns;
+  hired companies are unavailable until returned. Missing a purchase turn or
+  returning early does not change the schedule. Pawns cost 6 Gold, 1 Metal,
+  2 Food; Horses additionally cost 2 Horse resources.
+- The cart entry and the sword/plus/coin button beside Lucky Cards open the four
+  purchase buttons. Unavailable companies show turns until their next scheduled
+  availability after any contract expiry. The icon highlights when a scheduled company is in the pool
+  during unlocked planning. Hotseat has no mercenary controls.
+- An unlocked player with the base resources and a non-besieged on-board merge
+  target can initiate one binding purchase. The host serializes auctions.
+  All active players receive ten-second invitations; only eligible players may
+  accept, including players who already committed. Rejecting or timing out is final.
+- If another player accepts, a 15-second auction follows. The initiator is
+  the initial leader at zero extra Gold. Bids begin at +1 Gold, immediately take
+  the lead, increment the next extra price by one, and add 3 seconds to the
+  auction deadline. Rejected bids do not extend it. The bidder must afford
+  the full base cost plus extra Gold. The current leader cannot leave or bid
+  against themselves. Other participants can leave permanently; when only the
+  leader remains, settlement is immediate. No bids means the initiator wins at
+  base price. No accepters means settlement when invitations close.
+- Invitations and bidding block all normal actions for all players, including
+  commitment/unlocking, cards, purchases, and exchanges. Existing plans remain.
+  An enabled planning countdown pauses immediately when the purchase starts and
+  resumes when the auction settles, preserving the exact remaining time even if
+  bids extend it or the auction ends early. Timers do not reset when a player
+  rejoins. The host owns both auction deadlines,
+  invitation decisions, participant departures, bidding, and atomic payment.
+- The winner pays the complete price once and is unlocked to deploy/use the unit
+  in the same planning phase. Only the winner remains blocked until selecting an
+  owned on-board piece/stack, including Castles and besiegers but never besieged
+  stacks. Deployment cancels that stack's affected orders and routes; stale
+  incoming drafts cannot resurrect them. At planning expiry the host chooses an
+  eligible target automatically, including for disconnected winners. If every
+  eligible target disappears first, the paid mercenary enters the normal
+  three-turn retreat from the last eligible target's location.
+- Mercenaries behave as normal Pawns/Horses for movement, stacks, sight, sieges,
+  and raids. Gold coin markers identify them. They cannot gain XP or armour,
+  including through Free Upgrade, and do not consume ordinary recruitment limits.
+  Defeated mercenaries retreat rather than becoming prisoners; winning casualties
+  and siege attrition also retreat rather than dying. Normal routed penalties,
+  return delays, and blocked re-entry apply; contracts keep ticking while routed.
+- Contracts last 12 global turns including hiring: hired on turn 3, expired at
+  the start of turn 15. Expiry removes the unit from its stack or retreat queue,
+  clears affected plans/routes and empty stacks/sieges, and returns it to the pool.
+  Employer elimination returns it immediately. Snapshots retain contracts and
+  pending placement; new games and lobby returns clear auctions and contracts.
 
 ### Resource exchanges
 
@@ -203,10 +255,10 @@ chess rules.
   using eight-direction movement. Crowded custom setups can reduce the ratios.
 - Mountains cannot be entered by whole stacks, unmerged units, or retreating
   units. The host rejects multiplayer plans targeting mountains.
-- Enemy forest forces are hidden in the interface except in combat panels and
-  at game over.
-  Their planned destinations look empty; movement animations and log entries
-  do not reveal forest coordinates. Forest defenders who remain in place gain
+- Enemy forest forces are hidden in the interface except when an owned
+  non-prisoner Bishop is adjacent, in combat panels, and at game over.
+  Hidden destinations look empty; movement animations and log entries
+  do not reveal concealed forest coordinates. Forest defenders who remain in place gain
   25% strength when attacked. Hidden prisoner encounters use the normal
   prisoner rules. Concealment is visual, not network secrecy.
 - A hill defender gains 25% strength if at least one of its combat units
@@ -348,7 +400,7 @@ chess rules.
   planning on any round. Each purchase draws independently with equal chances from
   General Taxes, Resources Burglar, Stop Sign, Force March, Good Harvest Season,
   Sabotage Grain Storages, Rebel Pawn, Prisoner Release, Rally Home, Harrass, and
-  Free Upgrade, plus Intercept Messenger in online games with at least three
+  Free Upgrade, Expose Ambition, and Steal Mission Plans, plus Intercept Messenger in online games with at least three
   players; duplicates are allowed. Cards never expire.
   The question-mark card button immediately left of the cart opens the private
   hand as icons with description tooltips; its first card-plus icon buys another.
@@ -358,6 +410,19 @@ chess rules.
   with no per-turn limit. General Taxes and Stop Sign may be used on any
   round; Force March may only be used on even-numbered rounds. Reset Plans does
   not undo card use or restore a spent Force March allowance.
+- Expose Ambition reveals one uniformly random main objective of another active,
+  non-eliminated player, including allies. Completed main objectives remain in
+  the pool, and repeated uses may reveal the same objective.
+- Steal Mission Plans reveals all current temporary objectives of another active,
+  non-eliminated player, including allies and failed missions still in their
+  current list, but excludes completed mission history.
+- Both objective cards save private description/points/status snapshots labeled
+  with the target and round in the Lucky Cards menu's Private objective reports.
+  Reports do not track later progress or mission replacements. Public logs never
+  include the revealed contents. Online snapshots include only the recipient's
+  reports and restore them on reconnect. Hotseat handoffs hide and clear the
+  report UI; new matches clear all reports. Missing objectives and invalid
+  targets do not consume the card. Reset Plans does not erase reports.
 - Free Upgrade applies one eligible Castle or armour upgrade without spending
   resources. It follows the normal ownership, location, and level restrictions;
   resource sites cannot be targeted. Castle upgrades adjust ongoing siege timers
@@ -452,15 +517,25 @@ chess rules.
   and Tower gates remain visible. A concealed castle exposes only its Tower
   units, not its garrison, garrison count, prisoners, or recovery badges.
 - Forest concealment remains independent: revealing a forest square does not
-  reveal enemy troops or castle garrisons there. The existing rebel exception
+  reveal enemy troops or castle garrisons there unless the viewer has a
+  non-prisoner Bishop on an adjacent square. The existing rebel exception
   to forest concealment applies only when their square is outside fog.
+- During unlocked planning, right-click or long-press a visible other-player
+  stack or castle to view its units read-only if an owned non-prisoner Bishop
+  is adjacent, or two squares away in a horizontal, vertical, or diagonal line
+  with an unoccupied intermediate square. A Bishop in a stack or castle counts;
+  queued movement does not. Without an eligible Bishop, board hover and badge
+  labels do not reveal other stacks' unit names. Own stacks take precedence on
+  shared squares.
 - Sight follows actual positions and castle ownership, not queued plans.
   Moving, merging, unmerging, captures, casualties, and re-entry recalculate
   sight; there is no remembered exploration.
 - Hotseat planning follows the current player. Hotseat resolution combines
-  active, non-eliminated players' fog sight without removing forest hiding.
+  active, non-eliminated players' fog sight; forest detection uses the current
+  player's adjacent Bishops.
   Multiplayer keeps the local player's sight during planning and resolution.
-- Animations require both endpoints to be visible without forest concealment.
+- Animations require both endpoints to be visible, including through any
+  applicable Bishop forest detection.
   Siege markers require a friendly Tower or a visible besieger; hidden
   besiegers and garrisons are not exposed through siege announcements.
   The shared log omits non-battle coordinates concealed from any active player,
@@ -609,8 +684,9 @@ chess rules.
   participate in a battle.
 - Towers are stationary obstacles/defenses:
   - They cannot be selected for ordinary movement.
-  - At the start of each game, each Tower receives one random in-bounds cardinal
-    gate, indicated by an arrow on the Tower. It keeps this gate when captured.
+  - At the start of each game, each Tower receives one random cardinal gate
+    facing a non-mountain square in its own province, indicated by an arrow on
+    the Tower. It keeps this gate when captured.
   - Enemy sieges and friendly merges, transfers, and unmerges must use the
     adjacent gate square. Diagonal and other adjacent squares cannot be used.
   - Generated Towers start with at least two intervening squares in every direction,
@@ -798,15 +874,22 @@ chess rules.
   Homewrecker, Clean dynasty, Plotter, Defendor, and Pacifist. Repetitions are
   possible except Defendor and Pacifist; Defendor is worth exactly +4 points,
   Pacifist is worth +6, and the other objectives are worth +2 to +6 points.
+- Every active player also always has three permanent penalties: losing any
+  starting King, losing any starting Queen, and losing their initially assigned
+  capital each costs 5 points. These penalties apply once and remain after a
+  royal is restored or a capital is recaptured, including if recapture happens
+  in the same round. In custom setups, a missing
+  starting royal or capital leaves that penalty present but impossible to trigger.
 - Expansionist, Richest, and Powerful require a positive, unique lead over
   active non-eliminated players in provinces, gold, and living combat units.
   Army counts include retreating units but exclude prisoners and Towers. These
   objectives are stealable: ties or losing the lead revoke their points.
-- Monopolist requires control of every province containing a site of the
-  assigned resource type. Different players can complete objectives for
-  different resource types simultaneously. It may be assigned even when the
-  map has no site of that type, in which case it cannot be completed. Its
-  points are revoked if its condition ceases to hold.
+- Monopolist randomly assigns two distinct resource types and requires control
+  of every province containing a site of either type. Different players can
+  complete objectives for different resource pairs simultaneously. It may be
+  assigned even when the map has no site of one or both assigned types, in
+  which case it cannot be completed. Its points are revoked if its condition
+  ceases to hold.
 - Builder requires personally upgrading three Castles and three resource sites.
   Progress is shown as separate Castle and resource counters and remains
   credited if the player later loses them.

@@ -8,6 +8,7 @@ function getPendingAllianceRequests(recipient = null) {
 }
 
 function applyDiplomacyAction(actor, target, action) {
+    if (isMercenaryActionBlocked(actor + 1)) return 'Finish the mercenary auction or placement first.';
     if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < 4) ||
         actor === target) return 'Choose another active player.';
     if (![actor, target].every(index => gameState.activePlayers[index] && !gameState.eliminated[index])) {
@@ -87,6 +88,7 @@ function prepareResourceTrade(from, to, give, receive) {
 }
 
 function applyResourceTradeAction(actor, target, action, terms = null, id = null) {
+    if (isMercenaryActionBlocked(actor + 1)) return 'Finish the mercenary auction or placement first.';
     if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < 4) ||
         actor === target) return 'Choose another active player.';
     if (![actor, target].every(index => gameState.activePlayers[index] && !gameState.eliminated[index])) {

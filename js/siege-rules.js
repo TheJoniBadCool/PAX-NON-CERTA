@@ -146,6 +146,11 @@ function applySiegeRoundProgress() {
                 const casualty = nonTowerUnits[Math.floor(Math.random() * nonTowerUnits.length)];
                 tower.contents = getPieceContents(tower).filter(unit => unit.id !== casualty.id);
                 tower.type = getMergedPieceType(tower.contents);
+                if (isMercenary(casualty)) {
+                    queueRetreat(casualty.player, [casualty], siege.towerSquare);
+                    logAction(`Mercenary Company ${casualty.mercenaryCompany} routed from a siege.`);
+                    return;
+                }
                 const winningUnits = siege.attackers.flatMap(attacker => {
                     const piece = getPieceByIdAt(...attacker.sourceSquare, attacker.pieceId);
                     return piece ? getPieceContents(piece).map(unit => ({

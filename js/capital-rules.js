@@ -16,7 +16,9 @@ function initializeCapitals(random = Math.random) {
             gameState.horde[index] = true;
             return;
         }
-        gameState.capitalTowerIds[index] = towers[Math.floor(random() * towers.length)].id;
+        const startingCapital = gameState.startingPosition !== 'custom' &&
+            towers.find(tower => tower.id.startsWith(`p${index + 1}_castle::unit::`));
+        gameState.capitalTowerIds[index] = (startingCapital || towers[Math.floor(random() * towers.length)]).id;
     });
 }
 

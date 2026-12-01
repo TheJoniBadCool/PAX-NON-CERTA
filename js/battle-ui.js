@@ -63,7 +63,8 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                 const result = candidateResults && candidateResults.get(candidate.pieceId);
                 const isDead = result && result.casualties.some(dead => dead.id === unit.id);
                 const isCaptured = result && (result.captured || []).some(captive => captive.id === unit.id);
-                const isRetreating = retreatedUnitIds.has(unit.id);
+                const isRetreating = retreatedUnitIds.has(unit.id) ||
+                    result?.routed?.some(other => other.id === unit.id);
                 const winnerCasualtyOdds = Math.round(casualtyChance(
                     unit,
                     entry.casualtyProbability,
@@ -84,10 +85,10 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                     isDead ? '<b class="battle-unit-marker dead">✕</b>' :
                     isRetreating ? '<b class="battle-unit-marker retreat">⚑</b>' : '';
                 const routed = getRoutedStats(unit);
-                const label = escapeHtml(isPrisoner(unit) ? `${getUnitName(unit)} · ${getUnitStats(unit)}` :
+                const label = escapeHtml(isPrisoner(unit) || isMercenary(unit) ? `${getUnitName(unit)} · ${getUnitStats(unit)}${isRetreating ? ' · retreating' : ''}` :
                     `${getUnitName(unit)} · XP +${Math.round(experienceBonus * 100)}% · armour +${Math.round(armourBonus * 100)}% · winner casualty ${winnerCasualtyOdds}% · defeated capture ${loserCasualtyOdds}%${routed ? ` · ${routed}` : ''}${isCaptured ? ' · captured' : isDead ? ' · casualty' : isRetreating ? ' · retreating' : ''}`);
                 return `<span class="battle-unit ${getUnitDisplayClass(unit, candidate.members ? unit.player : candidate.player)}" role="img" tabindex="0" title="${label}" aria-label="${label}">
-                    ${PIECE_SVGS[getUnitType(unit)]}${prisonerChain(unit)}${marker}
+                    ${PIECE_SVGS[getUnitType(unit)]}${prisonerChain(unit)}${mercenaryBadge(unit)}${marker}
                 </span>`;
             })
             .join('');

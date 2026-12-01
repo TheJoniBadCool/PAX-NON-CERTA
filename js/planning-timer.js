@@ -11,9 +11,14 @@ const PlanningTimer = (() => {
             (document.getElementById(`${prefix}planning-time-unit`).value === 'minutes' ? 60 : 1);
     }
 
+    function currentTime() {
+        return gameState.multiplayer && gameState.mercenaryAuction
+            ? gameState.mercenaryAuction.startedAt : Date.now() + clockOffset;
+    }
+
     function expired() {
         return gameState.planningDeadline !== null && gameState.planningDeadline !== undefined &&
-            Date.now() + clockOffset >= gameState.planningDeadline;
+            currentTime() >= gameState.planningDeadline;
     }
 
     function refresh(hostNow = null) {
@@ -25,8 +30,9 @@ const PlanningTimer = (() => {
             ['PLANNING', 'COMMITTED'].includes(gameState.phase);
         display.classList.toggle('hidden', !active || gameState.eliminated[gameState.turnIndex]);
         if (!active) return;
-        const seconds = Math.max(0, Math.ceil((gameState.planningDeadline - Date.now() - clockOffset) / 1000));
+        const seconds = Math.max(0, Math.ceil((gameState.planningDeadline - currentTime()) / 1000));
         display.innerText = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        if (gameState.multiplayer && gameState.mercenaryAuction) return;
         if (expired()) {
             if (gameState.multiplayer) {
                 Multiplayer.expirePlanning();

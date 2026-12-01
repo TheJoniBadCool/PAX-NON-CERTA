@@ -33,6 +33,7 @@ const Multiplayer = (() => {
         pendingTimer: null,
         draftSignature: null,
         interceptPending: false,
+        mercenaryTimer: null,
         interceptUntilRound: 0
     };
 
@@ -64,6 +65,7 @@ const Multiplayer = (() => {
             resourceCapitals: $('mp-resource-capitals').checked,
             setupMode: $('mp-setup-mode').value,
             startingArmy: $('mp-starting-army').value,
+            startingProvinceCount: Number($('mp-starting-province-count').value),
             setupBoard: m.setupBoard,
             setupMap: m.setupMap,
             seed
@@ -94,7 +96,7 @@ const Multiplayer = (() => {
                 activePlayers, m.boardSize, seed, custom ? m.setupBoard : null, progression,
                 $('mp-resource-mode').value, $('mp-resource-balance').value,
                 $('mp-resource-capitals').checked, custom ? m.setupMap : null, $('mp-setup-mode').value,
-                $('mp-starting-army').value);
+                $('mp-starting-army').value, Number($('mp-starting-province-count').value));
         } catch (error) {
             if (!(error instanceof ResourceBalanceError)) throw error;
             invalidateLobbyMapPreview(error.message);
@@ -323,6 +325,9 @@ const Multiplayer = (() => {
     }
 
     async function sendPrivateMessage(index, body) {
+        if (isMercenaryActionBlocked(m.myIndex + 1)) {
+            throw new Error('Finish the mercenary auction or placement first.');
+        }
         const target = m.roster[index];
         if (!m.started || !m.peer || m.peer.destroyed || !target || !target.userId ||
             index === m.myIndex || !target.connected ||
@@ -353,6 +358,17 @@ const Multiplayer = (() => {
         }
         const index = conn._slot;
         if (index === undefined || !m.slots[index] || m.slots[index].conn !== conn) return;
+        if (message.type === 'mercenary') {
+            if (message.gameId !== m.gameId || message.round !== gameState.round) return;
+            handleMercenaryAction(index, message.action, message.companyId, message.auctionId, message.targetId, message.bidGold);
+            return;
+        }
+        if (['draft', 'commit', 'unlock', 'diplomacy', 'resource-trade', 'armour', 'purchase', 'lucky-card'].includes(message.type) &&
+            isMercenaryActionBlocked(index + 1)) {
+            send(conn, { type: 'notice', text: 'Finish the mercenary auction or placement first.' });
+            syncTo(index);
+            return;
+        }
         if (['draft', 'commit', 'unlock', 'diplomacy', 'resource-trade', 'armour', 'purchase', 'lucky-card'].includes(message.type) &&
             PlanningTimer.expired()) {
             expirePlanning();
@@ -361,6 +377,11 @@ const Multiplayer = (() => {
         }
         if (message.type === 'draft' || message.type === 'commit') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
+            if ((message.mercenaryPlanRevision || 0) !== (gameState.mercenaryPlanRevisions?.[index] || 0)) {
+                send(conn, { type: 'notice', text: 'Your stack composition changed. Review your updated plans.' });
+                syncTo(index);
+                return;
+            }
             if (message.type === 'draft' && (!(gameState.planningTimeSeconds > 0) && !message.paths ||
                 gameState.committed[index])) return;
             const plan = sanitizePlan(index, message.plan);
@@ -623,6 +644,7 @@ const Multiplayer = (() => {
         gameState.resourceCapitals = gameState.resourceMode === '16' || $('mp-resource-capitals').checked;
         gameState.showResourcesToOthers = $('mp-show-resources-to-others').checked;
         gameState.startingArmy = $('mp-starting-army').value;
+        gameState.startingProvinceCount = Number($('mp-starting-province-count').value);
         gameState.planningTimeSeconds = planningTime;
         m.started = true;
         m.gameId++;
@@ -670,6 +692,7 @@ const Multiplayer = (() => {
 
     function hostSetCommit(index, value, plan = null) {
         if (!m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
+        if (isMercenaryActionBlocked(index + 1)) return;
         if (gameState.eliminated[index]) return;
         if (value) {
             gameState.plans[index] = plan;
@@ -688,6 +711,11 @@ const Multiplayer = (() => {
     function expirePlanning() {
         if (!m.started || !PlanningTimer.expired() ||
             !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
+        if (isHost()) {
+            advanceMercenaryAuction();
+            if (gameState.mercenaryAuction) return;
+            autoPlaceMercenaries();
+        }
         clearTransientUi();
         if (!isHost()) {
             refreshControls();
@@ -713,7 +741,8 @@ const Multiplayer = (() => {
     }
 
     function checkAllCommitted() {
-        if (m.interceptPending) return;
+        if (m.interceptPending || gameState.mercenaryAuction ||
+            gameState.mercenaryContracts?.some(contract => contract.pendingPlacement)) return;
         if (gameState.phase === 'RESOLVING') return;
         for (let i = 0; i < 4; i++) {
             if (!gameState.eliminated[i] && !gameState.committed[i]) return;
@@ -727,6 +756,7 @@ const Multiplayer = (() => {
 
     function forceSkipDisconnected() {
         if (!isHost() || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
+        if (gameState.mercenaryAuction) return;
         if (PlanningTimer.expired()) {
             expirePlanning();
             return;
@@ -855,8 +885,13 @@ const Multiplayer = (() => {
 
     function returnToLobby() {
         PlanningTimer.stop();
+        clearTimeout(m.mercenaryTimer);
+        m.mercenaryTimer = null;
+        gameState.mercenaryAuction = null;
+        gameState.mercenaryContracts = [];
         m.started = false;
         gameState.multiplayer = false;
+        renderMercenaryPanel();
         if (typeof PrivateChat !== 'undefined') PrivateChat.reset();
         $('btn-edit-names').classList.add('hidden');
         gameState.committed = [false, false, false, false];
@@ -897,6 +932,8 @@ const Multiplayer = (() => {
                 startingPosition: gameState.startingPosition,
                 startingArmy: gameState.startingArmy,
                 startingProvinces: gameState.startingProvinces,
+                startingProvinceCount: gameState.startingProvinceCount,
+                startingProvinceExtras: gameState.startingProvinceExtras,
                 startingConfirmed: gameState.startingConfirmed,
                 diplomacy: gameState.diplomacy,
                 resourceTrades: getPendingResourceTrades().map(trade =>
@@ -919,6 +956,9 @@ const Multiplayer = (() => {
                 resourceProductionInterval: gameState.resourceProductionInterval,
                 planningTimeSeconds: gameState.planningTimeSeconds,
                 planningDeadline: gameState.planningDeadline,
+                mercenaryAuction: gameState.mercenaryAuction,
+                mercenaryContracts: gameState.mercenaryContracts,
+                mercenaryPlanRevisions: gameState.mercenaryPlanRevisions,
                 provinceResources: gameState.provinceResources,
                 provinceRecruitmentUsed: gameState.provinceRecruitmentUsed || Array(16).fill(false),
                 provinceFood: gameState.provinceFood,
@@ -927,6 +967,8 @@ const Multiplayer = (() => {
                 resources: gameState.resources.map((resources, i) =>
                     gameState.showResourcesToOthers || i === index ? resources : null),
                 luckyCards: gameState.luckyCards.map((cards, i) => i === index ? cards : []),
+                objectiveIntel: (gameState.objectiveIntel || [[], [], [], []])
+                    .map((reports, i) => i === index ? reports : []),
                 immobilizedUntilRound: gameState.immobilizedUntilRound,
                 forceMarch: gameState.forceMarch.map((tokens, i) => i === index ? tokens : []),
                 lastResourceProductionRound: gameState.lastResourceProductionRound,
@@ -949,7 +991,8 @@ const Multiplayer = (() => {
             };
             message.myPaths = gameState.movementPaths[index];
             if (gameState.committed[index] || gameState.planningTimeSeconds > 0 ||
-                message.myPaths.length) {
+                message.myPaths.length || gameState.mercenaryPlanRevisions?.[index] ||
+                gameState.mercenaryContracts?.some(contract => contract.player === index + 1 && contract.pendingPlacement)) {
                 message.myPlan = gameState.plans[index];
             }
         }
@@ -978,13 +1021,15 @@ const Multiplayer = (() => {
     function onBoardRendered() {
         if (m.role === 'client' && m.started &&
             gameState.phase === 'PLANNING' && !PlanningTimer.expired() &&
+            !isMercenaryActionBlocked(m.myIndex + 1) &&
             !gameState.committed[m.myIndex] && m.pendingCommit === null && m.conn?.open) {
             const plan = gameState.plans[m.myIndex];
             const paths = gameState.movementPaths[m.myIndex];
             const signature = JSON.stringify([m.gameId, gameState.round, plan, paths]);
             if (signature !== m.draftSignature) {
                 m.draftSignature = signature;
-                m.conn.send({ type: 'draft', plan, paths, gameId: m.gameId, round: gameState.round })
+                m.conn.send({ type: 'draft', plan, paths, gameId: m.gameId, round: gameState.round,
+                    mercenaryPlanRevision: gameState.mercenaryPlanRevisions?.[m.myIndex] || 0 })
                     .then(sent => { if (!sent) m.draftSignature = null; })
                     .catch(error => {
                         m.draftSignature = null;
@@ -1168,9 +1213,12 @@ const Multiplayer = (() => {
         });
         if (!message.started) {
             PlanningTimer.stop();
+            gameState.mercenaryAuction = null;
+            gameState.mercenaryContracts = [];
             const wasStarted = m.started;
             m.started = false;
             gameState.multiplayer = false;
+            renderMercenaryPanel();
             if (wasStarted && typeof PrivateChat !== 'undefined') PrivateChat.reset();
             $('btn-edit-names').classList.add('hidden');
             if (wasStarted) {
@@ -1182,6 +1230,8 @@ const Multiplayer = (() => {
         }
 
         const game = message.game;
+        const mercenaryPlansChanged = (game.mercenaryPlanRevisions?.[message.you] || 0) !==
+            (gameState.mercenaryPlanRevisions?.[message.you] || 0);
         const isNewGame = !m.started || message.gameId !== m.gameId;
         const isNewRound = isNewGame || game.round !== gameState.round;
         m.started = true;
@@ -1228,6 +1278,9 @@ const Multiplayer = (() => {
             resourceProductionInterval: game.resourceProductionInterval ?? 1,
             planningTimeSeconds: game.planningTimeSeconds ?? 0,
             planningDeadline: game.planningDeadline ?? null,
+            mercenaryAuction: game.mercenaryAuction || null,
+            mercenaryContracts: game.mercenaryContracts || [],
+            mercenaryPlanRevisions: game.mercenaryPlanRevisions || [0, 0, 0, 0],
             provinceResources: game.provinceResources,
             provinceRecruitmentUsed: game.provinceRecruitmentUsed || Array(16).fill(false),
             provinceFood: game.provinceFood || Array(16).fill(null),
@@ -1235,6 +1288,7 @@ const Multiplayer = (() => {
             lastProvinceFoodRound: game.lastProvinceFoodRound ?? null,
             resources: game.resources,
             luckyCards: game.luckyCards || [[], [], [], []],
+            objectiveIntel: game.objectiveIntel || [[], [], [], []],
             immobilizedUntilRound: game.immobilizedUntilRound || [0, 0, 0, 0],
             forceMarch: game.forceMarch || [[], [], [], []],
             lastResourceProductionRound: game.lastResourceProductionRound,
@@ -1252,6 +1306,8 @@ const Multiplayer = (() => {
             startingPosition: game.startingPosition || 'corner',
             startingArmy: game.startingArmy || 'default',
             startingProvinces: game.startingProvinces || [null, null, null, null],
+            startingProvinceCount: game.startingProvinceCount ?? 1,
+            startingProvinceExtras: game.startingProvinceExtras || [[], [], [], []],
             startingConfirmed: game.startingConfirmed || [false, false, false, false],
             diplomacy: game.diplomacy ?? createDiplomacyState(),
             resourceTrades: game.resourceTrades || [],
@@ -1261,6 +1317,14 @@ const Multiplayer = (() => {
         gameState.phase = game.phase === 'PLANNING' && (message.committed[message.you] || game.eliminated[message.you])
             ? 'COMMITTED'
             : game.phase;
+        if (isMercenaryActionBlocked(message.you + 1)) clearTransientUi();
+        if (mercenaryPlansChanged) {
+            gameState.plans[message.you] = message.myPlan || [];
+            gameState.movementPaths[message.you] = message.myPaths || [];
+            rebuildMercenaryPlanLocks(message.you + 1);
+            clearTransientUi();
+            m.draftSignature = null;
+        }
         renderStartingPositionSelection();
         renderCaptureChoices();
         renderAlliedSpoils();
@@ -1300,6 +1364,7 @@ const Multiplayer = (() => {
             renderBoard();
         }
         PlanningTimer.refresh(message.hostNow ?? null);
+        renderMercenaryPanel(message.hostNow ?? null);
     }
 
     function applyBattle(message) {
@@ -1352,6 +1417,7 @@ const Multiplayer = (() => {
 
     async function toggleCommit() {
         const me = m.myIndex;
+        if (isMercenaryActionBlocked(me + 1)) return;
         if (gameState.eliminated[me] || m.pendingCommit !== null) return;
         if (!['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
         if (PlanningTimer.expired()) {
@@ -1362,6 +1428,7 @@ const Multiplayer = (() => {
         if (locked) finalizeMovementPaths(me + 1);
         const gameId = m.gameId;
         const round = gameState.round;
+        const mercenaryPlanRevision = gameState.mercenaryPlanRevisions?.[me] || 0;
         const plan = JSON.parse(JSON.stringify(gameState.plans[me]));
         m.pendingCommit = locked;
         clearTransientUi();
@@ -1373,6 +1440,7 @@ const Multiplayer = (() => {
                     p_plan: plan, p_locked: locked
                 });
                 if (m.started && m.gameId === gameId && gameState.round === round &&
+                    (gameState.mercenaryPlanRevisions?.[me] || 0) === mercenaryPlanRevision &&
                     gameState.phase === (locked ? 'PLANNING' : 'COMMITTED') && !PlanningTimer.expired()) {
                     hostSetCommit(me, locked, locked ? plan : null);
                 }
@@ -1392,7 +1460,7 @@ const Multiplayer = (() => {
         if (locked) {
             clearTransientUi();
             await m.conn.send({
-                type: 'commit', plan, paths: gameState.movementPaths[me], gameId, round
+                type: 'commit', plan, paths: gameState.movementPaths[me], gameId, round, mercenaryPlanRevision
             });
         } else {
             await m.conn.send({ type: 'unlock', gameId, round });
@@ -1417,6 +1485,73 @@ const Multiplayer = (() => {
             return;
         }
         m.conn.send({ type: 'purchase', action, targetId, gameId: m.gameId, round: gameState.round });
+    }
+
+    function autoPlaceMercenaries() {
+        reconcileMercenaryPlacements();
+        for (const contract of gameState.mercenaryContracts || []) {
+            if (!contract.pendingPlacement) continue;
+            const target = getMercenaryTargets(contract.player)[0];
+            const error = placeMercenary(contract.player, contract.companyId, target.piece.id);
+            if (error) throw new Error(error);
+        }
+    }
+
+    function refreshMercenaryAuction() {
+        clearTimeout(m.mercenaryTimer);
+        m.mercenaryTimer = null;
+        if (!m.started || !isHost()) return;
+        advanceMercenaryAuction();
+        if (gameState.mercenaryAuction) {
+            m.mercenaryTimer = setTimeout(refreshMercenaryAuction,
+                Math.max(0, gameState.mercenaryAuction.deadline - Date.now()));
+        }
+        gameState.phase = gameState.committed[m.myIndex] || gameState.eliminated[m.myIndex]
+            ? 'COMMITTED' : 'PLANNING';
+        updatePlayerCards();
+        renderBoard();
+        syncNow();
+        PlanningTimer.refresh();
+        checkAllCommitted();
+    }
+
+    function handleMercenaryAction(index, action, companyId, auctionId, targetId, bidGold) {
+        if (!m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
+        let error;
+        if (action === 'start') {
+            error = m.interceptPending ? 'Wait for the pending Lucky Card action.' :
+                startMercenaryPurchase(index + 1, companyId);
+        } else if (action === 'place') {
+            error = placeMercenary(index + 1, companyId, targetId);
+        } else {
+            error = applyMercenaryAuctionAction(index + 1, auctionId, action, Date.now(), bidGold);
+        }
+        if (error) {
+            if (index === m.myIndex) toast(error);
+            else send(m.slots[index]?.conn, { type: 'notice', text: error });
+        }
+        if (gameState.mercenaryAuction || isMercenaryActionBlocked(m.myIndex + 1)) clearTransientUi();
+        refreshMercenaryAuction();
+    }
+
+    async function requestMercenaryAction(action, companyId = null, auctionId = null, targetId = null,
+        bidGold = action === 'bid' ? gameState.mercenaryAuction?.nextBid : null) {
+        if (isHost()) {
+            handleMercenaryAction(m.myIndex, action, companyId, auctionId, targetId, bidGold);
+            return;
+        }
+        if (!m.conn?.open) {
+            toast('Not connected to the host. Mercenary action was not sent.');
+            return;
+        }
+        try {
+            const sent = await m.conn.send({ type: 'mercenary', action, companyId, auctionId, targetId, bidGold,
+                gameId: m.gameId, round: gameState.round });
+            if (!sent) toast('The mercenary action was not delivered. Check your connection.');
+        } catch (error) {
+            console.error('Could not send mercenary action:', error);
+            toast(`Could not send mercenary action: ${error.message}`);
+        }
     }
 
     function requestLuckyCard(cardId, target) {
@@ -1591,14 +1726,20 @@ const Multiplayer = (() => {
     }
 
     function refreshControls() {
+        if (isHost() && m.started) reconcileMercenaryPlacements();
         for (let i = 0; i < 4; i++) {
+            renderMercenaryButton(i + 1, gameState.multiplayer && i === m.myIndex &&
+                gameState.activePlayers[i] && !gameState.eliminated[i] &&
+                ['PLANNING', 'COMMITTED'].includes(gameState.phase));
             const label = $(`card-p${i + 1}`).querySelector('.player-name');
             const entry = getRosterEntry(i);
             label.innerText = `${ICONS[i]} ${entry ? entry.name : `Player ${i + 1}`} (${PLAYERS[i].colorName})`;
         }
         const me = m.myIndex;
+        renderMercenaryPanel();
         const canAct = ['PLANNING', 'COMMITTED'].includes(gameState.phase) && !gameState.eliminated[me];
-        btnFinishPlan.disabled = !canAct || m.pendingCommit !== null || PlanningTimer.expired();
+        btnFinishPlan.disabled = !canAct || m.pendingCommit !== null || PlanningTimer.expired() ||
+            isMercenaryActionBlocked(me + 1);
         const canUnlock = gameState.phase === 'COMMITTED' && !gameState.eliminated[me];
         $('commit-plan-icon').innerText = canUnlock ? '↶' : '✓';
         const commitAction = canUnlock ? 'Unlock Plan' : 'Commit Plans';
@@ -1606,6 +1747,11 @@ const Multiplayer = (() => {
         btnFinishPlan.title = commitAction;
         btnRestart.innerText = isHost() ? '🔄 Restart Room' : '🚪 Leave';
         activePlayerDescEl.innerText = describePhase();
+        if (isMercenaryActionBlocked(me + 1)) {
+            activePlayerDescEl.innerText = gameState.mercenaryAuction
+                ? 'Mercenary auction in progress. Planning resumes when it ends.'
+                : 'Choose a merge target for your mercenary before continuing.';
+        }
         btnForceSkip.classList.toggle('hidden', !(isHost() && ['PLANNING', 'COMMITTED'].includes(gameState.phase) &&
             [0, 1, 2, 3].some(i => !gameState.eliminated[i] &&
                 (!gameState.committed[i] || getPendingAllianceRequests().some(pair => pair.players.includes(i)) ||
@@ -1650,6 +1796,7 @@ const Multiplayer = (() => {
     $('btn-mp-setup').addEventListener('click', editCustomSetup);
     $('mp-setup-mode').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-starting-army').addEventListener('change', () => invalidateLobbyMapPreview());
+    $('mp-starting-province-count').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-map-seed').addEventListener('input', () => invalidateLobbyMapPreview());
     document.querySelectorAll('input[name="mp-progression"]').forEach(input =>
         input.addEventListener('change', () => invalidateLobbyMapPreview()));
@@ -1704,6 +1851,7 @@ const Multiplayer = (() => {
         expirePlanning,
         requestArmourUpgrade,
         requestPurchase,
+        requestMercenaryAction,
         requestLuckyCard,
         requestBattleLuckyCard,
         requestCaptureDecision,

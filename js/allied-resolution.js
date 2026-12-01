@@ -335,7 +335,7 @@ async function resolveAlliedEncounter(group) {
         towers.forEach(unit => {
             if (castleOwner <= PLAYERS.length && unit.player !== castleOwner &&
                 typeof recordDefendorCastleLoss === 'function') {
-                recordDefendorCastleLoss(unit.player);
+                recordDefendorCastleLoss(unit.player, unit.castleId);
             }
         });
         armies.find(army => army.player === castleOwner).contents.push(...towers.map(unit => ({
