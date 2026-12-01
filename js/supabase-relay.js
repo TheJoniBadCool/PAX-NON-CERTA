@@ -228,7 +228,7 @@ class PaxRelay {
         }
         if (data.length === 500 && acknowledged.length) this.reconcileAgain = true;
         const privateResult = await this.client.from('pax_private_messages')
-            .select('id,room_code,sender_id,game_id,body')
+            .select('id,room_code,sender_id,game_id,body,original_recipient_id')
             .eq('recipient_id', this.userId).eq('room_code', this.code).order('id').limit(500);
         if (privateResult.error) throw privateResult.error;
         const privateAcknowledged = [];

@@ -1,5 +1,7 @@
-// Run with: gjs -c "$(cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/board-utils.js js/resource-purchases.js js/capital-rules.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/board-setup.js js/setup-actions.js js/board-renderer.js tests/tower-gates.js)"
+// Run with: cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/board-utils.js js/resource-purchases.js js/capital-rules.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/board-setup.js js/setup-actions.js js/board-renderer.js tests/tower-gates.js | gjs /dev/stdin
 const gameState = new GameState();
+gameState.boardSize = 16;
+gameState.startingPosition = 'corner';
 const logs = [];
 const customSetupStatusEl = { innerText: '' };
 function randomLevel() { return 0; }
@@ -161,13 +163,12 @@ gameState.customSetupPlayer = 0;
 gameState.customSetupType = 'r';
 placeCustomPiece(5, 5);
 placeCustomPiece(7, 7);
-assert(!gameState.customSetupBoard[7][7], 'Diagonal tower spacing must be enforced');
+assert(isTowerPiece(gameState.customSetupBoard[7][7]), 'Custom setup allows nearby towers');
 placeCustomPiece(5, 5);
-assert(gameState.customSetupBoard[5][5].contents.length === 1, 'Towers cannot share a square');
+assert(gameState.customSetupBoard[5][5].contents.length === 2, 'Custom setup allows towers to share a square');
 placeCustomPiece(8, 7);
 assert(isTowerPiece(gameState.customSetupBoard[8][7]), 'Towers three squares apart are allowed');
-gameState.customSetupBoard[7][7] = makePiece(2, 'r', 'old');
-assert(!towersAreSpaced(gameState.customSetupBoard), 'Old invalid setups must be rejected');
+assert(!towersAreSpaced(gameState.customSetupBoard), 'The spacing helper detects nearby custom towers');
 
 const captured = { ...gameState.board[5][5].contents[0], player: 2, id: 'captured' };
 const merged = { id: 'merged', player: 2, type: 'r', contents: [captured, createUnit(2, 'p', 'p')] };

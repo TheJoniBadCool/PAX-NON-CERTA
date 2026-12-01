@@ -20,6 +20,10 @@ chess rules.
 - Each selected player receives one castle stack holding the selected roster:
   the 7-unit default or the 11-unit full army.
 - Unselected players have no pieces and are marked eliminated from the start.
+- Generated rebel provinces have a Pawn inside their castle and another outside
+  on the province resource square, or on a random free square if there is no
+  resource. Resource sites in these provinces never occupy the castle square.
+  Custom setups and Pawns spawned by food rebellions are unaffected.
 - Starting-position options in Hotseat and the Multiplayer lobby are **Corner
   Position**, **Custom placement**, **Random**, and **Gentleman's Agreement**.
 - Random assigns each active player a distinct province anywhere on the map;
@@ -45,7 +49,7 @@ chess rules.
 - Custom placement is performed by one player before the game starts:
   - The user selects a player and piece type, then clicks or taps board squares to place pieces.
   - Sandbox piece types and quantities are unrestricted, including multiple or no Kings, Queens, or Towers; rebels may also be placed.
-  - Objectives for missing starting units are omitted; some sandbox armies cannot reach the normal winning score.
+  - Missions requiring missing starting units are omitted. Clean dynasty can still be assigned without a King or Queen, but then cannot be completed; some sandbox armies cannot reach the normal winning score.
   - Same-player pieces may intentionally start in stacks.
   - Different players may not share a starting square.
   - Custom pieces may be placed anywhere on the selected board.
@@ -71,7 +75,7 @@ chess rules.
   they own. If they own none, they become a horde. A horde that later acquires
   a tower automatically gets a new capital.
 - Capital selection is random each game start and is not reproduced by the map
-  seed. Horde status is currently informational and does not add other rules.
+  seed. Horde status also determines the Homewrecker objective.
 
 ### Alliances and war
 
@@ -123,6 +127,12 @@ chess rules.
   sieges against a newly allied player end at resolution and stale siege actions
   are cancelled. Armies may share a besieger's ordinary square without sharing
   ownership or its siege action.
+- A ready siege assault automatically includes direct allies also besieging the
+  same Tower, including stacks joining that round, regardless of their individual
+  timers. A planned Leave Siege or Stop Sign immobilization prevents automatic
+  participation. Other armies sharing the besieger's square do not join.
+  If the Tower also sallies, resolve the sally first and continue the assault
+  only with surviving participating stacks that still contain a combat Pawn.
 - Direct allies share province and troop sight, including Bishop and sight-size
   effects. Allied troops are visible in forests; enemy forest concealment stays
   unchanged. Vision is not transitive, and ends when war is declared or an ally
@@ -309,7 +319,7 @@ chess rules.
   The 12-slice round clock fills one slice per round independently of
   resource-production settings, then resets for the next cycle. Grain bags with
   downward arrows mark province food decreases after rounds 4, 8, and 12; a scroll marks
-  the end of each temporary-objective cycle. Pawns cost
+  the end of each mission cycle. Pawns cost
   2 Food, 1 Wood, and 1 Gold; Horses cost 2 Horse, 1 Metal, and 1 Gold.
   Both are recruited onto an owned Castle in an orthogonally adjacent province
   to the current capital. Each province can be used once total for either
@@ -321,9 +331,13 @@ chess rules.
   during unlocked planning on any round; Towers cannot buy armour, and the previous free armour
   upgrade is removed.
 - Any owned Castle may be upgraded twice, each level costing 3 Stone, 1 Food,
-  2 Wood, and 1 Gold. Level 1 changes stationary Tower defence from ×3 to ×4,
+  2 Wood, and 1 Gold. Level 1 changes stationary Tower defence from ×1.2 to ×2.2,
   siege assault readiness from 3 to 4 rounds, and the garrison timer from 6 to
-  8. Level 2 changes these to ×5, 6 rounds, and 12 rounds respectively.
+  8. Level 2 changes these to ×3.2, 6 rounds, and 12 rounds respectively.
+  A stationary Tower with a combat garrison counts as one unit for stack size
+  advantage but contributes only 0.5 base strength before bonuses and the odds
+  curve. Two unmodified Pawns attacking an unmodified Tower and Pawn have about
+  55% win odds.
 - A site in an exclusively owned province may be upgraded once for 2 Stone,
   2 Wood, 2 Food, and 1 Gold during unlocked planning on any round. Its popup shows its probability
   and output out of two, with a disabled upgrade control when ineligible.
@@ -333,15 +347,30 @@ chess rules.
 - Lucky Cards cost 1 each of Gold, Horse, Metal, Food, and Wood during unlocked
   planning on any round. Each purchase draws independently with equal chances from
   General Taxes, Resources Burglar, Stop Sign, Force March, Good Harvest Season,
-  and Sabotage Grain Storages;
-  duplicates are allowed. Cards never expire.
+  Sabotage Grain Storages, Rebel Pawn, Prisoner Release, Rally Home, Harrass, and
+  Free Upgrade, plus Intercept Messenger in online games with at least three
+  players; duplicates are allowed. Cards never expire.
   The question-mark card button immediately left of the cart opens the private
   hand as icons with description tooltips; its first card-plus icon buys another.
-  Select a card, then its resource/player/stack target to consume it immediately.
+  Select a card, then its resource/player/stack target or action button to
+  consume it immediately.
   Cards may currently be used only during the owner's unlocked planning turn,
   with no per-turn limit. General Taxes and Stop Sign may be used on any
   round; Force March may only be used on even-numbered rounds. Reset Plans does
   not undo card use or restore a spent Force March allowance.
+- Free Upgrade applies one eligible Castle or armour upgrade without spending
+  resources. It follows the normal ownership, location, and level restrictions;
+  resource sites cannot be targeted. Castle upgrades adjust ongoing siege timers
+  and count toward Builder progress. Invalid targets do not consume the card.
+- Intercept Messenger secretly copies new private messages to and from any
+  chosen other match player, including an eliminated player, for the current
+  round and next two rounds. Earlier messages are not revealed. Copies are
+  delivered only to the card user in a separate read-only inbox; conversations
+  involving that user remain in normal chat. Overlapping interceptions of
+  different players run independently; targeting the same player refreshes
+  its duration. Elimination does not end an interception while the match
+  continues. Room hosts authorize interceptions but the normal UI does not
+  announce them. The inbox resets on reload or return to the lobby.
 - General Taxes takes every other player's entire stock of the chosen resource,
   including allies and stores in retreating units, into the user's normal resource
   holder. Other resource types stay untouched. A capital Tower, King, or Queen
@@ -377,6 +406,28 @@ chess rules.
   by two, clamped at zero. Reaching zero causes an immediate rebellion with
   the normal food-shortage consequences; invalid or stale targets do not consume
   the card.
+- Rebel Pawn targets any empty, non-mountain square on the board except a Castle
+  square, including squares in
+  unowned, contested, and the card user's own provinces. The square must remain
+  empty and eligible when used. It places one rebel Pawn there without changing
+  province ownership or food. Invalid or stale targets do not consume the card.
+- Prisoner Release randomly selects one of the card user's prisoners held by a
+  hostile player, whether in a board stack or a retreating army. Allied-held
+  prisoners are not eligible. The selected prisoner is removed from its captor,
+  then enters the normal three-round release retreat without routed penalties.
+  If no eligible prisoner exists, the card is not consumed.
+- Rally Home targets one of the card user's own retreating armies and sets its
+  return timer to zero. It attempts to re-enter after the current round resolves
+  using normal retreat placement rules. If no eligible square is available, the
+  army remains queued and retries after a later round resolves.
+- Harrass targets a visible piece belonging to another active, non-eliminated
+  player hostile to the card user. One eligible non-prisoner, non-Tower unit is
+  chosen randomly from that piece, removed from its stack, and enters the normal
+  three-round retreat with the usual routed penalty. Fog and forest concealment
+  use the card user's current view; allied, rebel, eliminated, and hidden pieces
+  are not eligible. If no eligible visible piece remains, the card is not
+  consumed. Changes cancel routes and queued split orders involving the affected
+  unit; a siege ends if its catapult Pawn is routed.
 - Starting a new siege costs 1 Food and 1 Wood and is
   allowed on any round, including rounds when Pawns are inactive. Additional
   attacker stacks joining an existing Castle siege do not pay the cost again.
@@ -662,13 +713,14 @@ chess rules.
     strongest opposing candidate's counted stack size. The resulting strength
     is raised to the 1.35 power before weighted random selection, making stack
     size more influential while preserving a chance for an underdog.
-  - The base weight receives a 10% bonus per King, a 5% bonus per Queen, and a
-    5% bonus per Bishop.
+  - The base weight receives a 20% win bonus per King and a 10% win bonus per
+    Queen or Bishop. The increase over the previous 10%/5% bonuses affects only
+    winner selection; casualty odds retain the previous bonuses.
 - If every candidate contains only Kings, Queens, and Bishops, the battle uses
   the elite league:
   - All units count toward stack size, including Kings.
   - The 20% stack-size advantage and 1.35 odds curve apply.
-  - No King, Queen, or Bishop morale bonuses apply.
+  - No King, Queen, or Bishop win bonuses apply.
 - A King, Queen, or Bishop does not count toward standard-league stack size.
 - The survivor is placed at its intended destination.
 - Collision results and ordinary moves are written to the combat log.
@@ -687,6 +739,9 @@ chess rules.
   the return round and the next five rounds. Another retreat before expiry adds
   a stack and refreshes this cooldown after the new return. A retreat after
   expiry starts again at one stack.
+- If no eligible re-entry square is available when a retreat is due, the army
+  remains queued and retries after the next round resolves; routed armies are not
+  lost for lack of space.
 - Routed stacks and expiry rounds belong to individual units, surviving merges,
   splits, transfers, and multiplayer snapshots. Unaffected allies do not inherit
   casualty penalties. Battle cards, unit lists, and retreat tooltips show the
@@ -729,47 +784,192 @@ chess rules.
   ownership, unit identity, valid fate, duplicate actions, and conflicts with
   unmerge/transfer. No immediate prisoner-action messages are accepted.
 - Release returns units through 3-round re-entry to the original owner without
-  routed penalties. Blocked releases wait another round rather than dying.
+  routed penalties. Any retreat that cannot re-enter because no eligible square
+  is available waits another round rather than being lost.
   Released units of eliminated players remain stationary.
-- Prisoners and released units awaiting re-entry count as alive for objectives;
-  only execution or actual winner/siege casualties award death objectives.
+- Prisoners and released units awaiting re-entry count as alive for royal
+  protection and elimination missions; only execution or actual winner/siege
+  casualties remove those units.
 
 ### Elimination and victory
 
-- Each player starts at 0 with 6–10 independently random objectives, including
-  possible repetitions. Rewards are +2 to +6 and penalties -2 to -6.
-- The pool includes targeted enemy defeat, royal deaths, castle capture or loss,
-  sole leads in provinces, gold, army or castles, a resource monopoly, an
-  eight-full-round royal prisoner bounty, and a penalty for the elimination of
-  a randomly assigned protected player.
-- Lead objectives require a positive unique lead over non-eliminated players;
-  army counts include retreating units but exclude prisoners and Towers. A
-  monopoly requires ownership of all provinces with sites of the given resource,
-  with at least one site present. Both kinds are revoked when conditions change.
-- A bounty counts full rounds after capture of the same royal by the same
-  captor. Release, rescue or a different captor resets the count; completion
-  remains earned.
-- Castle identity survives capture. Castle reward and penalty checkmarks reflect
-  current ownership, so loss and recapture reverse the associated points.
+- Each active player receives three randomly assigned permanent
+  objectives, drawn from Expansionist, Monopolist, Richest, Powerful, Builder,
+  Homewrecker, Clean dynasty, Plotter, Defendor, and Pacifist. Repetitions are
+  possible except Defendor and Pacifist; Defendor is worth exactly +4 points,
+  Pacifist is worth +6, and the other objectives are worth +2 to +6 points.
+- Expansionist, Richest, and Powerful require a positive, unique lead over
+  active non-eliminated players in provinces, gold, and living combat units.
+  Army counts include retreating units but exclude prisoners and Towers. These
+  objectives are stealable: ties or losing the lead revoke their points.
+- Monopolist requires control of every province containing a site of the
+  assigned resource type. Different players can complete objectives for
+  different resource types simultaneously. It may be assigned even when the
+  map has no site of that type, in which case it cannot be completed. Its
+  points are revoked if its condition ceases to hold.
+- Builder requires personally upgrading three Castles and three resource sites.
+  Progress is shown as separate Castle and resource counters and remains
+  credited if the player later loses them.
+- Homewrecker names an active opponent at assignment and scores while that
+  opponent is a Horde with no Towers, including if they start as a Horde or
+  are eliminated. It does not matter who took their Towers. Regaining a Tower
+  revokes the points at round-end scoring; losing all Towers again restores
+  them. It is not assigned when no opponent is active.
+- Clean dynasty scores while every King and Queen the player started with is
+  alive. Duplicate royals must all survive; a custom setup without either type
+  can still receive the objective, but cannot complete it. Captured and
+  retreating royals count as alive; execution or casualties revoke its points.
+- Plotter names an active opponent whose starting King and Queen must both be
+  dead or held prisoner by the objective owner. Duplicate royals of either type
+  must all meet that condition; a royal held by another player does not count.
+  It is unavailable when no opponent starts with both royal types. Points are
+  revoked if an applicable royal is released or held by another player.
+- Defendor starts completed and contributes +4 points. Losing any Castle the
+  player owns, including one acquired later, to another player or to hunger
+  rebellion permanently fails it. Recapturing the Castle does not restore the
+  points; losing one Castle is enough even if the player owns others.
+- Pacifist is assigned to at most one player per game, never alongside
+  Homewrecker. It starts completed and contributes +6 points. Attacking a
+  visible stationary enemy or starting a siege on a player's Tower permanently
+  fails it. Fighting rebels, defending (including a sally), simultaneous
+  collisions and swaps, and encountering enemies concealed by fog or forest
+  do not fail it. A Tower remains visible even if its garrison is concealed.
 - Kings and Queens in stacks, prisoner custody, or retreat queues count as alive.
 - Scores are recomputed after the entire round, including siege casualties,
   retreat re-entry, and resource production. All players at -20 or below are
-  permanently eliminated together; defeat rewards and Protector penalties may
-  cause further eliminations, which are resolved until stable.
+  permanently eliminated together; any resulting score changes are resolved
+  until stable.
 - King death alone does not eliminate a player.
-- Every active player receives three private missions at game start and every
-  12 completed rounds. Each batch expires after 12 rounds; successes give
-  permanent +1 or +2 points, and no successes incurs one permanent -2 penalty.
-  Expiration and scoring occur before victory and defeat checks.
+- Every active player receives three private missions at game start. At each
+  12-round refresh, remove the last unfinished mission and prepend one, two,
+  or three new missions for zero, one, or at least two completions respectively;
+  completing the entire list also grants three. Newly issued missions award
+  permanent points by the table's difficulty: Low +1, Medium +2, High +3.
+  Previously issued missions retain their assigned rewards. Successes move to
+  the private completed list. No successes incur a
+  permanent -2 penalty unless no mission was available throughout the cycle.
+  Refresh scoring occurs before victory and defeat checks. The completed list
+  also displays currently completed permanent objectives, which remain reversible.
+- The table below lists every mission type currently generated by the mission
+  pool. Difficulty is a fixed category (Low / Medium / High) determining the
+  mission's reward, not a dynamic calculation or a playtest statistic. It is
+  based on expected effort, exposure to opponent interference, and duration or
+  number of steps:
+  Low generally means a straightforward one-time action, Medium involves
+  tactical positioning or a moderate constraint, and High generally requires
+  a risky target or a prolonged/multi-step condition. Actual difficulty varies
+  with board position, opponents, and available units. “Self-imposed” means
+  completion is primarily driven by your own actions or restraint; “No” means
+  it materially depends on an opponent's actions or inaction.
+  “Harms another player” means the objective calls for aggression or intrusion;
+  “protects another player” means it directly shields their unit/property or
+  forbids attacking or besieging them. Releasing a prisoner benefits its owner,
+  but is not counted as a protection mission. “Available to generate when”
+  describes the board/state check that adds that mission type to the player's
+  random pool; an eligible mission is not guaranteed to be selected, and
+  missions may repeat.
+- New missions use score-weighted randomness, both at game start and at each
+  refresh. Compare each eligible opponent's current total points with the
+  recipient's points: hostile targets gain weight linearly from 1 at an equal
+  or lower score to 5 at a lead of 10 or more points. Helpful targets use the
+  reverse gap, reaching weight 5 when the beneficiary trails the recipient by
+  10 or more points. Negative scores work the same way. These are relative
+  selection weights, not guaranteed outcomes or absolute probability multipliers.
+  Attack-player/unit, eliminate/capture-unit, eliminate/hold-royal, raid,
+  capture-Tower, and enter-enemy-province missions use hostile weights.
+  No-attack-player, no-siege-Tower, cancel-siege, and release-prisoner missions
+  use helpful weights; siege cancellation benefits the Tower owner, and
+  prisoner release benefits the original owner, not the custodian.
+  Other missions remain neutral, including avoiding attacks and getting your
+  own prisoner released, which do not prescribe harming another player.
+  Each mission-pool entry's weight is the average of its eligible targets'
+  weights; after selecting that entry, select its target using those weights.
+  This applies the bias once overall, preserves the existing odds when scores
+  are equal, and does not inflate a mission type's odds merely because it has
+  more eligible targets. Units, Towers, sites, and provinces use their relevant
+  owner's score; equally weighted targets retain their existing relative odds.
+  Opponent-filtered pools still exclude inactive/eliminated players; siege
+  cancellations benefiting any non-opponent, including rebels, have neutral
+  weight. Eligibility, rewards, durations, refresh counts, and
+  existing missions are unchanged. Only newly issued missions use the latest
+  score snapshot, after cycle scoring and elimination checks at refresh.
+
+| Mission | Scope | Difficulty | Self-imposed? | Harms another player? | Protects another player? | Resource-related? | Required condition | Available to generate when |
+|---|---|---|---|---|---|---|---|---|
+| Attack a player | Player | Medium | No | Yes | No | No | Start a battle against any unit belonging to the named opponent. | At least one active, non-eliminated opponent exists. |
+| Avoid attacks by a player | Player | Medium | No | No | No | No | The named opponent must not attack you before the mission is removed. | At least one active, non-eliminated opponent exists. |
+| Do not attack a player | Player | Low | Yes | No | Yes | No | Do not attack the named opponent for the full 12-round cycle. | At least one active, non-eliminated opponent exists. |
+| Attack a named unit | Unit | Medium | No | Yes | No | No | Start a battle against the named enemy unit. | At least one opponent-owned, non-prisoner board unit exists. |
+| Eliminate a named unit | Unit | High | No | Yes | No | No | The named enemy unit must appear in the dead-piece record. | At least one opponent-owned, non-prisoner board unit exists. |
+| Capture a named unit | Unit | High | No | Yes | No | No | Capture the named enemy unit; continued custody is not required. | At least one opponent-owned, non-prisoner board unit exists. |
+| Protect a named unit | Unit | Medium | No | No | No | No | Keep the named own unit from being attacked until the 12-round cycle ends. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Avoid capture | Unit | High | No | No | No | No | Keep the named own unit uncaptured and alive through the cycle. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Avoid elimination | Unit | Medium | No | No | No | No | Keep the named own unit alive through the cycle. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Stay still | Unit | Medium | Yes | No | No | No | Do not move the named unit for 6 consecutive rounds. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Hold a nearby square | Unit / position | Medium | Yes | No | No | No | Move the named unit to a selected passable square within two squares of its starting point and hold it for 4 consecutive rounds. | You have a non-Tower, non-prisoner unit on the board, and at least one passable square is 1–2 squares away from it (including diagonals). |
+| Eliminate an enemy King or Queen | Prisoner / royal | High | No | Yes | No | No | Eliminate the named enemy royal unit. | An active opponent has a living King or Queen, including one in custody or retreat. |
+| Hold an enemy royal prisoner | Prisoner / royal | High | No | Yes | No | No | Keep the named enemy King or Queen captive for 8 consecutive completed rounds; the capture round does not count. | An active opponent has a living King or Queen, including one in custody or retreat. |
+| Release an enemy prisoner | Prisoner | Low | Yes | No | No | No | Explicitly release the named enemy unit you hold; this benefits its owner. | You hold a living prisoner originally belonging to an active opponent. |
+| Get your prisoner released | Prisoner | Medium | No | No | No | No | Have the named unit originally belonging to you leave captivity and return to your control. | An active opponent holds a living unit originally belonging to you. |
+| Raid a resource site on four turns | Resource site | High | Yes | Yes | No | Yes | Occupy the named enemy resource site with a Pawn or Horse on 4 non-consecutive round-ends. | An active opponent owns at least one resource site. |
+| Protect a resource site | Resource site | High | No | No | No | Yes | Keep the named site owned and unraided through the 12-round cycle. | You own at least one resource site. |
+| Protect your Tower | Tower / siege | Medium | No | No | No | No | Retain the named Tower through the 12-round cycle. | You own at least one non-prisoner Tower on the board. |
+| Capture an enemy Tower | Tower / siege | High | No | Yes | No | No | Take ownership of the named enemy Tower. | An active opponent owns at least one non-prisoner Tower on the board. |
+| Do not besiege an enemy Tower | Tower / siege | Low | Yes | No | Yes | No | Do not start a siege against the named enemy Tower for 12 rounds. | An active opponent owns a non-prisoner Tower that you are not already besieging. |
+| Cancel your siege | Tower / siege | Medium | Yes | No | Yes | No | Withdraw your last attacker from the named siege. | You are currently listed as an attacker in at least one siege. |
+| Hold a Queen or King in your Tower | Tower / siege | Medium | Yes | No | No | No | Keep at least one Queen or King in a named Tower for 6 consecutive rounds. | You own a non-prisoner Tower and at least one non-Tower, non-prisoner Queen or King on the board. |
+| Hold a Pawn or Horse in your Tower | Tower / siege | Medium | Yes | No | No | No | Keep at least one Pawn or Horse in a named Tower for 6 consecutive rounds. | You own a non-prisoner Tower and at least one non-Tower, non-prisoner Pawn or Horse on the board. |
+| Fallback to your provinces | Province / territory | Medium | Yes | No | No | No | Move selected units, or all your mobile combat units, into provinces you own; retreating units prevent the all-units version. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Hold a province | Province / territory | Medium | Yes | No | No | No | Keep the named unit in the selected province for 4–8 consecutive rounds. | You have at least one non-Tower, non-prisoner unit on the board and at least one province other than the unit's current province. |
+| Return a unit to your province | Province / territory | Low | Yes | No | No | No | Move the named unit to a different province you own. | You have a non-Tower, non-prisoner unit on the board and own a province other than the unit's current province. |
+| Enter an enemy province | Province / territory | Medium | Yes | Yes | No | No | Move the named unit into a province currently owned by an opponent. | You have a non-Tower, non-prisoner unit on the board and an active opponent owns a province. |
+| Keep enemies out | Province / territory | High | No | No | No | No | Keep active opponents’ non-prisoner combat units out of your provinces for 12 consecutive rounds. | You own at least one province, and no unit in an active opponent-owned board piece is currently in one of your provinces; the availability check does not exclude prisoners. |
+
+- Missions include attacking a player or named unit; killing or capturing a
+  named enemy unit; eliminating a named enemy King or Queen; and holding a
+  named enemy royal prisoner for eight consecutive full rounds. The capture
+  round does not count; losing custody resets the streak. A capture mission
+  succeeds when the named unit is kept as a prisoner by the mission owner;
+  a kill mission requires it to appear in the dead-piece record.
+- Missions can require keeping a named own unit alive or uncaptured, releasing
+  a named enemy prisoner you hold, or getting your named captive released by
+  any means. A release mission succeeds when you explicitly release the captive;
+  execution or death fails release/rescue missions. A confirmed enemy capture
+  fails the keep-uncaptured mission. No-attack-player missions fail on an attack
+  against their named player and require 12 completed rounds without a breach.
+- Missions can require capturing a named enemy Tower, keeping it from siege for
+  12 rounds, or cancelling your siege of that Tower. A no-siege mission cannot
+  be assigned against a Tower already under siege by the mission owner.
+  Cancelling a siege succeeds only when the player's last besieger withdraws;
+  simultaneous Sally Out combat still resolves normally.
+- Resource missions can require raiding a named enemy site on four
+  non-consecutive round-ends, or protecting an owned site for the full
+  12-round cycle. Each occupied round-end counts toward the raid mission even
+  when the resource production roll fails. Named units can be sent into an owned province or another
+  player's province;
+  fallback requires selected units or all owned mobile combat units in owned
+  provinces, and retreating units prevent the all-unit fallback.
+- Other unit missions require holding a named unit in a province for 4–8
+  consecutive rounds, moving it to a selected square no more than two squares
+  from its starting position and holding it there for four rounds, keeping a
+  a Queen or King, or a Pawn or Horse, in one of your Towers for six
+  consecutive rounds, or not moving a named unit for six rounds.
+  Consecutive-round streaks reset when the condition is interrupted.
+- A territory mission requires keeping other players' combat pieces out of
+  your owned provinces for 12 consecutive rounds. Prisoners do not count as
+  invading pieces; an enemy present at round end fails the mission.
+- Protection missions for a named unit, resource site, King, or Tower succeed
+  if their condition remains intact through the last round of the 12-round
+  batch. Their points are awarded at refresh; failed missions do not award
+  points. The cycle penalty remains -2 if no mission succeeds when missions
+  were available.
 - Battle and siege events satisfy attack missions and fail corresponding
   protection missions; unopposed prisoner captures do not count as battles.
-  Raids count on eligible production checks even when production fails.
-- Named garrisons and province holds need 4–8 consecutive completed rounds.
-  Fallback requires selected units or all owned mobile combat units in owned
-  provinces; retreating units prevent the all-unit fallback.
-- Mission magnifiers highlight targets without changing fog. Moving unit and
-  castle locations follow current board positions; player-only missions point
-  to the current capital. Highlights disappear on board redraw or handoff.
+- Mission magnifiers highlight targets without changing fog. Moving unit,
+  resource, and castle locations follow current board positions; province
+  missions also highlight the target unit and relevant province. Player-only
+  missions point to the current capital. Highlights disappear on board redraw
+  or handoff.
 - Eliminated players are skipped during future planning.
 - Remaining pieces owned by eliminated players are gray and stationary, but may
   still be attacked and included in collision battles.
@@ -920,11 +1120,12 @@ clarification rather than guessing.
 
 - A King can be moved, merged, unmerged, transferred, or survive a battle without
   losing King presence.
-- A King inside a stack or retreat queue must not trigger a King-death objective.
+- A King inside a stack, prisoner custody, or retreat queue remains alive for
+  royal-elimination missions.
 - A player must be eliminated only after the complete resolution phase.
 - Removing the last non-King unit from a stack must not eliminate its player.
-- Losing the King checks King-death objectives but must not eliminate the player
-  unless the end-of-round score reaches -20.
+- Losing the King must not eliminate the player unless the end-of-round score
+  reaches -20.
 - A stack with no contents must never remain on the board.
 - Eliminating a player must immediately gray all of that player's remaining
   pieces and prevent all movement, unmerge, and transfer interactions for them.

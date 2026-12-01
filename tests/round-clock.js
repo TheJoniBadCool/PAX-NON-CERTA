@@ -60,7 +60,7 @@ for (let round = 1; round <= 49; round++) {
     assertFilledSlices(progress);
     assert.equal(element('round-clock-status').innerText, `${progress} / 12`);
     assert.match(element('round-clock')['aria-label'], new RegExp(`production in ${4 - (round - 1) % 4} rounds?`));
-    assert.match(element('round-clock')['aria-label'], new RegExp(`round ${progress} of 12 in the temporary objective cycle`));
+    assert.match(element('round-clock')['aria-label'], new RegExp(`round ${progress} of 12 in the mission cycle`));
     for (const phase of ['PLANNING', 'COMMITTED', 'RESOLVING', 'TRANSITION', 'GAME_OVER']) {
         state.phase = phase;
         state.multiplayer = phase === 'COMMITTED';
@@ -91,7 +91,7 @@ for (const interval of [1, 2, 4]) {
             new RegExp(`production in ${interval - (round - 1) % interval} rounds?`));
         assert.match(element('round-clock')['aria-label'], /purchases available every round during planning/);
         assert.match(element('round-clock')['aria-label'], /province food decreases after rounds 4, 8, and 12/);
-        assert.match(element('round-clock')['aria-label'], /new temporary objectives at the end of each cycle/);
+        assert.match(element('round-clock')['aria-label'], /new missions at the end of each cycle/);
     }
 }
 

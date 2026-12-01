@@ -60,10 +60,10 @@ for (const round of [1, 2, 3, 4, 5, 8, 12, 13]) {
 }
 state.round = 4;
 assert.equal(api.canPurchaseResourceAction(1, 'pawn', 1), true);
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 0), false,
-    'The capital province is not a recruiting province');
-assert.equal(api.canPurchaseResourceAction(1, 'pawn', 5), false,
-    'Diagonal provinces are not adjacent to the capital');
+assert.equal(api.canPurchaseResourceAction(1, 'pawn', 0), true,
+    'Recruitment is allowed in the capital province when unused');
+assert.equal(api.canPurchaseResourceAction(1, 'pawn', 5), true,
+    'Recruitment is allowed in a non-adjacent province when unused');
 const purchaseOptions = api.renderResourcePurchaseOptions(1);
 assert.match(purchaseOptions, /Lucky Card/);
 for (const action of ['pawn', 'horse', 'armour', 'castle']) {
@@ -71,15 +71,15 @@ for (const action of ['pawn', 'horse', 'armour', 'castle']) {
         `The player-card shop also offers ${action}`);
 }
 assert.match(purchaseOptions, /data-purchase="pawn" data-target="castle:recruit-tower"[^>]*>/);
-assert.match(purchaseOptions, /data-purchase="pawn" data-target="castle:capital-tower"[^>]* disabled>/);
+assert.match(purchaseOptions, /data-purchase="pawn" data-target="castle:capital-tower"[^>]*>/);
 assert.match(purchaseOptions, /data-purchase="armour" data-target="starting-pawn"[^>]*>/);
 assert.doesNotMatch(purchaseOptions, /data-purchase="armour" data-target="capital-tower"/,
     'The shop does not offer armour for Towers');
 assert.doesNotMatch(purchaseOptions, /data-target="(?:castle:)?enemy-castle-tower"/);
 assert.equal(api.canPurchaseResourceAction(1, '__proto__'), false);
 assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${recruitProvince.tower.id}`));
-assert(!api.canPurchaseResourceAction(1, 'pawn', `castle:${diagonalProvince.tower.id}`));
-assert(!api.canPurchaseResourceAction(1, 'pawn', `castle:${capital.tower.id}`));
+assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${diagonalProvince.tower.id}`));
+assert(api.canPurchaseResourceAction(1, 'pawn', `castle:${capital.tower.id}`));
 assert(!api.canPurchaseResourceAction(1, 'pawn', `castle:${enemyCastle.tower.id}`));
 state.round = 3;
 const openOptions = api.renderResourcePurchaseOptions(1);
@@ -111,7 +111,7 @@ assert.equal(api.canPurchaseResourceAction(1, 'horse', 1), false,
     'Pawn and Horse share the one-time province limit');
 assert.match(api.renderRequirements(1, api.costs.horse,
     api.getPurchaseConditions(1, 'horse', `castle:${recruitProvince.tower.id}`)),
-    /requirement-missing">Province not already used: ineligible/);
+    /requirement-missing">Province not used for recruitment: ineligible/);
 const secondCastle = castle(1, 'second-recruit', 5, 0);
 const sharedProvinceOptions = api.renderResourcePurchaseOptions(1);
 assert.match(sharedProvinceOptions, /data-purchase="horse" data-target="castle:second-recruit-tower"[^>]*>/);
@@ -124,10 +124,13 @@ assert.equal(otherRecruitProvince.piece.contents.length, 1);
 assert.match(api.renderResourcePurchaseOptions(1),
     /data-purchase="horse" data-target="castle:other-recruit-tower"[^>]* disabled>/,
     'A purchase from either Castle disables recruitment in the whole province');
+assert(api.purchaseResourceAction(1, 'horse', `castle:${diagonalProvince.tower.id}`),
+    'A non-adjacent province can be used for recruitment');
+assert.equal(state.provinceRecruitmentUsed[5], true);
 otherRecruitProvince.piece.contents.push(secondCastle.piece.contents.at(-1));
 state.board[5][0] = null;
 api.refreshResourceTotals();
-assert.equal(api.getPlayerUnitCount(1, 'n'), 1);
+assert.equal(api.getPlayerUnitCount(1, 'n'), 2);
 state.board[8][8] = {
     id: 'existing-pawns', player: 1, type: 'p',
     contents: Array.from({ length: 4 }, (_, index) =>
@@ -168,10 +171,14 @@ state.sieges = [{
 state.round = 5;
 assert(api.purchaseResourceAction(1, 'castle', capital.tower.id));
 assert.equal(api.getCastleUpgradeLevel(capital.piece), 1);
+assert.deepEqual(Array.from(state.builderProgress[0].castles), [capital.tower.id],
+    'Castle upgrades are credited to the player who purchased them');
 assert.equal(state.sieges[0].towerTimer, 8);
 assert.equal(state.sieges[0].attackers[0].timer, 4);
 assert(api.purchaseResourceAction(1, 'castle', capital.tower.id));
 assert.equal(api.getCastleUpgradeLevel(capital.piece), 2);
+assert.deepEqual(Array.from(state.builderProgress[0].castles), [capital.tower.id],
+    'Upgrading the same Castle again does not count it twice');
 assert.equal(state.sieges[0].towerTimer, 12);
 assert.equal(state.sieges[0].attackers[0].timer, 6);
 assert.equal(api.canPurchaseResourceAction(1, 'castle', capital.tower.id), false,
@@ -184,7 +191,7 @@ const defender = api.getBattleCandidateData({ candidates: [{
     player: 2, pieceId: enemyCastle.piece.id, isStationary: false,
     contents: enemyCastle.piece.contents
 }] }).find(entry => entry.candidate.player === 1);
-assert.equal(defender.towerDefenderBonus, 5);
+assert.equal(defender.towerDefenderBonus, 3.2);
 
 const resourcesBeforeLucky = { ...state.resources[0] };
 state.round = 7;
@@ -327,6 +334,8 @@ owner.tower.resourceStockpile.stone = 2;
 api.refreshResourceTotals();
 assert(api.purchaseResourceAction(1, 'resource', '0:0'));
 assert.equal(state.provinceResources[0][0].productionUpgraded, true);
+assert.deepEqual(Array.from(state.builderProgress[0].resources), ['0:0'],
+    'Resource upgrades are credited to the player who purchased them');
 assert.equal(state.provinceResources[0][1].productionUpgraded, undefined, 'Shared-square sites upgrade independently');
 for (const key of ['stone', 'wood', 'food', 'gold']) assert.equal(state.resources[0][key], 0);
 assert.equal(api.purchaseResourceAction(1, 'resource', '0:0'), false, 'A site can only be upgraded once');

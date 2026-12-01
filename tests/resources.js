@@ -105,6 +105,8 @@ const counts = (resources, key, values) => values.map(value =>
     resources.filter(resource => resource?.[key] === value).length);
 const allPlayers = [true, true, true, true];
 const quadrant = province => Math.floor(province / 8) * 2 + Math.floor((province % 4) / 2);
+const castles = board => board.flatMap((row, r) => row.flatMap((piece, c) =>
+    piece?.type === 'r' ? [{ r, c, piece }] : []));
 
 function assertBalanced(resources, requireAll) {
     for (let q = 0; q < 4; q++) {
@@ -153,7 +155,8 @@ for (const size of [12, 16]) {
             'Starting a match must reproduce the preview resources');
         const other = api.createStartingBoard(allPlayers, size, 'resources', null, 'zero',
             mode === '8' ? '12' : '8');
-        assert.deepEqual(plain(other.board), plain(starting.board), 'Resource mode must not move castles');
+        assert.deepEqual(plain(castles(other.board)), plain(castles(starting.board)),
+            'Resource mode must not move castles');
         assert.deepEqual(plain(other.biomes), plain(starting.biomes), 'Resource mode must not change terrain');
 
         api.renderBoard();
@@ -241,6 +244,11 @@ for (const size of [12, 16]) {
         positions.add(`${resource.row},${resource.column}`);
     }
     assert.equal(positions.size, 8, 'Every eligible square has an equal-sized selection interval');
+    const board = Array.from({ length: 12 }, () => Array(12).fill(null));
+    board[0][1] = { player: 5, type: 'r' };
+    const next = api.positionProvinceResources(resources(), biomes, () => 0, board)[0];
+    assert.deepEqual([next.row, next.column], [0, 2],
+        'Generated resource sites avoid rebel castles');
     for (let row = 0; row < 3; row++) {
         for (let column = 0; column < 3; column++) biomes[row][column] = 'mountain';
     }
@@ -262,7 +270,7 @@ for (const size of [12, 16]) {
             assert.deepEqual(plain(state.provinceResources), plain(starting.provinceResources),
                 'Balanced preview and game must match');
             const unbalanced = api.createStartingBoard(allPlayers, size, 'balanced-map', null, 'zero', mode, 'off');
-            assert.deepEqual(plain(starting.board), plain(unbalanced.board));
+            assert.deepEqual(plain(castles(starting.board)), plain(castles(unbalanced.board)));
             assert.deepEqual(plain(starting.biomes), plain(unbalanced.biomes));
             assert.deepEqual(counts(starting.provinceResources, 'type', Array.from(api.types, type => type.key)),
                 plain(api.modes[mode].counts));
@@ -317,7 +325,7 @@ for (const size of [12, 16]) {
             assert.equal(included.provinceResources.filter(Boolean).length, Number(mode));
             assert.equal(included.resourceCapitals, true);
             assert.equal(excluded.resourceCapitals, mode === '16', '16 resources always enables capitals');
-            assert.deepEqual(plain(included.board), plain(excluded.board));
+            assert.deepEqual(plain(castles(included.board)), plain(castles(excluded.board)));
             assert.deepEqual(plain(included.biomes), plain(excluded.biomes));
             assert.deepEqual(counts(included.provinceResources, 'type', Array.from(api.types, type => type.key)),
                 plain(api.modes[mode].counts));

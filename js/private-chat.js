@@ -7,6 +7,8 @@ const PrivateChat = (() => {
     let active = null;
     let conversations = [[], [], [], []];
     let unread = [false, false, false, false];
+    let intercepted = [];
+    let interceptUnread = false;
     let generation = 0;
     let sending = false;
 
@@ -21,7 +23,13 @@ const PrivateChat = (() => {
             button.setAttribute('aria-label', `Private chat with ${name}${unread[i] ? ', unread messages' : ''}`);
             button.title = unread[i] ? `Unread messages from ${name}` : `Private chat with ${name}`;
         }
-        if (active !== null && state && state.roster[active]) {
+        const inbox = $('intercept-inbox');
+        inbox.classList.toggle('hidden', !state || !state.started || !intercepted.length);
+        inbox.classList.toggle('private-chat-unread', interceptUnread);
+        inbox.setAttribute('aria-label', `Open intercepted messages${interceptUnread ? ', unread messages' : ''}`);
+        if (active === 'intercept') {
+            $('private-chat-title').textContent = 'Intercepted messages';
+        } else if (active !== null && state && state.roster[active]) {
             $('private-chat-title').textContent = `Private chat with ${PLAYERS[active].name}`;
         }
     }
@@ -29,11 +37,14 @@ const PrivateChat = (() => {
     function renderMessages() {
         messages.replaceChildren();
         if (active === null) return;
-        conversations[active].forEach(message => {
+        const entries = active === 'intercept' ? intercepted : conversations[active];
+        entries.forEach(message => {
             const line = document.createElement('div');
             line.className = message.mine ? 'private-chat-message mine' : 'private-chat-message';
             const label = document.createElement('strong');
-            label.textContent = message.mine ? 'You: ' : `${PLAYERS[active].name}: `;
+            label.textContent = active === 'intercept'
+                ? `${PLAYERS[message.from].name} → ${PLAYERS[message.to].name}: `
+                : message.mine ? 'You: ' : `${PLAYERS[active].name}: `;
             line.append(label, document.createTextNode(message.body));
             messages.append(line);
         });
@@ -47,6 +58,7 @@ const PrivateChat = (() => {
         unread[index] = false;
         input.value = '';
         error.textContent = '';
+        $('private-chat-form').classList.remove('hidden');
         panel.classList.remove('hidden');
         renderButtons();
         renderMessages();
@@ -57,7 +69,8 @@ const PrivateChat = (() => {
         const previous = active;
         active = null;
         panel.classList.add('hidden');
-        if (previous !== null) $(`private-chat-p${previous + 1}`).focus();
+        if (previous === 'intercept') $('intercept-inbox').focus();
+        else if (previous !== null) $(`private-chat-p${previous + 1}`).focus();
     }
 
     function reset() {
@@ -65,6 +78,8 @@ const PrivateChat = (() => {
         active = null;
         conversations = [[], [], [], []];
         unread = [false, false, false, false];
+        intercepted = [];
+        interceptUnread = false;
         input.value = '';
         error.textContent = '';
         panel.classList.add('hidden');
@@ -78,6 +93,23 @@ const PrivateChat = (() => {
         renderButtons();
     }
 
+    function receiveIntercept(from, to, body) {
+        intercepted.push({ from, to, body });
+        if (active === 'intercept' && !panel.classList.contains('hidden')) renderMessages();
+        else interceptUnread = true;
+        renderButtons();
+    }
+
+    $('intercept-inbox').addEventListener('click', () => {
+        if (!intercepted.length) return;
+        active = 'intercept';
+        interceptUnread = false;
+        error.textContent = '';
+        $('private-chat-form').classList.add('hidden');
+        panel.classList.remove('hidden');
+        renderButtons();
+        renderMessages();
+    });
     for (let i = 0; i < 4; i++) {
         $(`private-chat-p${i + 1}`).addEventListener('click', () => open(i));
     }
@@ -112,5 +144,5 @@ const PrivateChat = (() => {
         }
     });
 
-    return { renderButtons, receive, reset };
+    return { renderButtons, receive, receiveIntercept, reset };
 })();

@@ -113,13 +113,27 @@ for (const size of [12, 16]) {
         }));
     }
     assert(randomProvinces.size > 4, 'Random mode must use more than the four corners');
+    const emptyProvincePositions = new Set();
     for (const mode of ['8', '12', '16']) {
         for (const balance of ['off', 'allow-empty', 'require-all', 'all-100', 'tiered']) {
-            const map = api.createStartingBoard([true, true, true, true], size, 'balanced-starts',
-                null, 'zero', mode, balance, false, null, 'random');
-            assert(map.provinceResources);
+            for (const position of ['corner', 'random', 'agreement']) {
+                const map = api.createStartingBoard([true, true, true, true], size, 'balanced-starts',
+                    null, 'zero', mode, balance, false, null, position);
+                map.board.forEach((row, r) => row.forEach((piece, c) => {
+                    if (!piece?.id.startsWith('rebel_roamer_')) return;
+                    const resource = map.provinceResources[api.getProvinceIndex(r, c, size)];
+                    if (resource) {
+                        assert.deepEqual([r, c], [resource.row, resource.column],
+                            'Each roaming rebel starts on its province resource');
+                    } else {
+                        emptyProvincePositions.add(`${r % (size / 4)},${c % (size / 4)}`);
+                    }
+                    assert.notEqual(map.biomes[r][c], 'mountain');
+                }));
+            }
         }
     }
+    assert(emptyProvincePositions.size > 1, 'Rebels without resources use random province squares');
 
     api.state.activePlayers = [true, false, true, true];
     api.state.startingPosition = 'agreement';

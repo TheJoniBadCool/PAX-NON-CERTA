@@ -39,10 +39,14 @@ const context = vm.createContext({
     window: { addEventListener(name, handler) { windowHandlers[name] = handler; } },
     setTimeout(fn) { fn(); }, clearTimeout() {}, requestAnimationFrame() {},
     bindBoardInteractions() {}, renderBoard() {}, renderBattleCandidates() {}, renderBattleRolls() {},
+    renderBattleLuckyCards() {},
     renderCaptureChoices() {}, renderRetreatTable() {}, updatePlayerCards() {},
     logAction(message) { logs.push(message); }, logRoundHeader() {}, saveCustomSetup() {},
-    updateRoundDisplay() {}, showPrivacyOverlay() {},
-    Multiplayer: { broadcastResolutionStart() {}, beginNextRound() {}, isPendingCommit() { return false; } }
+    updateRoundDisplay() {}, showPrivacyOverlay() {}, updateResourceTradeAvailability() {},
+    Multiplayer: {
+        broadcastResolutionStart() {}, beginNextRound() {}, advanceInterceptRound() {},
+        isPendingCommit() { return false; }
+    }
 });
 ['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'board-utils', 'capital-rules', 'movement-rules',
     'planning-rules', 'battle-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'siege-rules',
@@ -66,6 +70,7 @@ const piece = (player, contents, id = `piece-${player}`) =>
     ({ id, pieceId: id, player, type: contents[0].type, pieceType: contents[0].type, contents });
 function reset() {
     state.reset();
+    state.boardSize = 16;
     state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
     logs.length = 0;
     context.Math.random = () => 0.99;
@@ -480,7 +485,7 @@ async function run() {
     assert(state.pendingCapture, 'Guest UI must await the host rather than mutate the board');
 
     reset();
-    context.Multiplayer = { broadcastResolutionStart() {}, beginNextRound() {} };
+    context.Multiplayer = { broadcastResolutionStart() {}, beginNextRound() {}, advanceInterceptRound() {} };
     state.multiplayer = true;
     state.board[8][8] = piece(2, [unit(2, 'n', 'fog-mover')]);
     const fogMove = {
@@ -537,13 +542,13 @@ async function run() {
     const siegePopup = elements.get('siege-prepare-popup');
     const siegeControl = elements.get('siege-prepare-control');
     assert(!siegePopup.classList.contains('hidden'));
-    assert.match(siegeControl.innerHTML, /Food: 0 of 2/);
-    assert.match(siegeControl.innerHTML, /Wood: 0 of 2/);
+    assert.match(siegeControl.innerHTML, /Food: 0 of 1/);
+    assert.match(siegeControl.innerHTML, /Wood: 0 of 1/);
     assert.match(siegeControl.innerHTML, /id="btn-prepare-siege" disabled/);
     elements.get('btn-prepare-siege').onclick();
     assert.equal(state.plans[0].length, 0, 'An unaffordable siege cannot be queued');
-    state.resources[0].food = 2;
-    state.resources[0].wood = 2;
+    state.resources[0].food = 1;
+    state.resources[0].wood = 1;
     api.handleSquareClick(8, 9);
     assert.doesNotMatch(siegeControl.innerHTML, /id="btn-prepare-siege" disabled/);
     elements.get('btn-prepare-siege').onclick();
@@ -699,7 +704,7 @@ async function run() {
     const board = elements.get('board');
     const sourceSquare = element();
     sourceSquare.parentElement = board;
-    sourceSquare.closest = () => sourceSquare;
+    sourceSquare.closest = selector => selector === '.square' ? sourceSquare : null;
     board.children = [sourceSquare];
     board.contains = target => target === sourceSquare;
     let popupOpened = 0;

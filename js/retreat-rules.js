@@ -41,14 +41,9 @@ function processRetreatsAtRoundStart() {
             const safe = nearby.filter(([r, c]) => !hasEnemyAdjacent(r, c, entry.player));
             const choices = safe.length ? safe : nearby;
             if (!choices.length) {
-                if (entry.released) {
-                    entry.reentryRound = gameState.round + 1;
-                    gameState.retreating[playerIndex].push(entry);
-                    logAction(`Released P${entry.player} units await a free re-entry square.`);
-                    return;
-                }
-                recordDeadPieces(gameState, entry.contents);
-                logAction(`💀 Retreat from P${entry.player} was lost before re-entry.`);
+                entry.reentryRound = gameState.round + 1;
+                gameState.retreating[playerIndex].push(entry);
+                logAction(`${entry.released ? `Released P${entry.player} units` : `P${entry.player} retreat`} await a free re-entry square.`);
                 return;
             }
             const [r, c] = choices[Math.floor(Math.random() * choices.length)];

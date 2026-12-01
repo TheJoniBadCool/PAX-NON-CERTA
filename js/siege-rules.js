@@ -78,10 +78,38 @@ function registerSiegeStarts(allIntendedMoves) {
         });
         move.siegeStart = true;
         move.siegeId = siege.id;
+        if (typeof recordPacifistAttack === 'function' && move.visibleTargetIds?.includes(target.id)) {
+            recordPacifistAttack(source.player, target.player);
+        }
         if (typeof recordMissionAttack === 'function') recordMissionAttack(source, target);
+        if (typeof recordMissionSiegeStart === 'function') recordMissionSiegeStart(move, target);
         const location = isPubliclyVisiblePiece(source, [move.from])
             ? `at ${coordsToNotation(...move.to)}` : 'out of sight';
         logAction(`🏹 <b>SIEGE</b>: Player ${move.player} began besieging the Tower ${location}. Assault ready in ${CASTLE_SIEGE_TIMERS[getCastleUpgradeLevel(target)].attacker} rounds${startsSiege ? ' (1 Food + 1 Wood spent)' : ''}.`);
+    });
+}
+
+function joinAlliedSiegeAssaults(moves) {
+    const assaults = moves.filter(move => move.siegeAssault && !move.invalid);
+    gameState.sieges.forEach(siege => {
+        const leaders = assaults.filter(move => move.siegeId === siege.id);
+        if (!leaders.length) return;
+        siege.attackers.forEach(attacker => {
+            if (!leaders.some(move => arePlayersFriendly(move.player, attacker.player)) ||
+                isPlayerImmobilized(attacker.player)) return;
+            const existing = moves.find(move => !move.invalid && move.pieceId === attacker.pieceId);
+            if (existing && !existing.siegeStart) return;
+            const piece = getPieceByIdAt(...attacker.sourceSquare, attacker.pieceId);
+            if (!piece || !getCombatContents(piece).some(unit => getUnitType(unit) === 'p')) return;
+            const assault = {
+                player: piece.player, pieceId: piece.id,
+                from: [...attacker.sourceSquare], to: [...siege.towerSquare],
+                pieceType: piece.type, contents: getPieceContents(piece),
+                siegeAssault: true, siegeId: siege.id
+            };
+            if (existing) Object.assign(existing, assault, { siegeStart: false });
+            else moves.push(assault);
+        });
     });
 }
 

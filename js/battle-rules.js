@@ -36,19 +36,27 @@ function getBattleCandidateData(group) {
                 return Math.max(max, otherStackSize);
             }, 0);
         const sizeBonusSteps = Math.max(0, stackSize - strongestOpponent);
-        const moraleBonus = eliteLeague
-            ? 0
-            : contents.reduce((bonus, unit) => {
+        const bonuses = eliteLeague
+            ? { win: 0, casualty: 0 }
+            : contents.reduce((total, unit) => {
                 const type = getUnitType(unit);
-                if (type === 'k') return bonus + 0.10;
-                if (type === 'q' || type === 'b') return bonus + 0.05;
-                return bonus;
-            }, 0);
+                if (type === 'k') {
+                    total.win += 0.20;
+                    total.casualty += 0.10;
+                } else if (type === 'q' || type === 'b') {
+                    total.win += 0.10;
+                    total.casualty += 0.05;
+                }
+                return total;
+            }, { win: 0, casualty: 0 });
         const towerDefenderBonus = entry.candidate.isStationary &&
             entry.contents.some(unit => getUnitType(unit) === 'r') &&
             contents.some(unit => getUnitType(unit) !== 'r')
-            ? 3 + getCastleUpgradeLevel({ contents: entry.contents })
+            ? 1.2 + getCastleUpgradeLevel({ contents: entry.contents })
             : 1;
+        const strengthSize = towerDefenderBonus > 1
+            ? stackSize - contents.filter(unit => getUnitType(unit) === 'r').length * 0.5
+            : stackSize;
         const experienceBonus = contents.reduce((bonus, unit) =>
             bonus + (0.05 * getUnitLevel(unit, 'experience')), 0);
         const armourBonus = contents.reduce((bonus, unit) =>
@@ -56,14 +64,18 @@ function getBattleCandidateData(group) {
         const routedPenalty = contents.length ? contents.reduce((penalty, unit) =>
             penalty + getRoutedStacks(unit) * ROUTED_STRENGTH_PENALTY, 0) / contents.length : 0;
         const terrainBonus = entry.candidate.terrainBonus || 0;
+        const casualtyRawWeight = (
+            strengthSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + bonuses.casualty) +
+            experienceBonus + armourBonus
+        ) * (1 - routedPenalty) * (1 + terrainBonus);
         const rawWeight = (
-            stackSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + moraleBonus) +
+            strengthSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + bonuses.win) +
             experienceBonus + armourBonus
         ) * (1 - routedPenalty) * (1 + terrainBonus);
         return {
             ...entry,
             stackSize,
-            moraleBonus,
+            winBonus: bonuses.win,
             experienceBonus,
             armourBonus,
             routedPenalty,
@@ -71,15 +83,65 @@ function getBattleCandidateData(group) {
             towerDefender,
             towerDefenderBonus,
             rawWeight,
+            casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_ODDS_CURVE) * towerDefenderBonus,
             weight: Math.pow(rawWeight, BATTLE_ODDS_CURVE) * towerDefenderBonus,
             sizeBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps
         };
     });
     const totalWeight = data.reduce((sum, entry) => sum + entry.weight, 0);
+    const totalCasualtyWeight = data.reduce((sum, entry) => sum + entry.casualtyWeight, 0);
     return data.map(entry => ({
         ...entry,
-        probability: totalWeight > 0 ? entry.weight / totalWeight : 0
+        probability: totalWeight > 0 ? entry.weight / totalWeight : 0,
+        casualtyProbability: totalCasualtyWeight > 0 ? entry.casualtyWeight / totalCasualtyWeight : 0
     }));
+}
+
+let nextBattleCardWindowId = 1;
+
+function getBattleCandidatePlayers(candidate) {
+    return candidate.members?.length
+        ? [...new Set(candidate.members.map(member => member.player))]
+        : [candidate.player];
+}
+
+function hasBattleCombatant(candidate) {
+    return getCombatContents(candidate).some(unit => getUnitType(unit) !== 'r');
+}
+
+function getBattleLuckyCardOptions(group) {
+    if (!group || !Array.isArray(group.candidates) || !group.candidates.length) return [];
+    const square = group.targetSquare || group.candidates[0].to;
+    const terrain = square ? getBiome(...square) : null;
+    const cardType = terrain === 'forest' ? 'ambush-ward' :
+        terrain === 'hill' ? 'highground-ward' : null;
+    if (!cardType) return [];
+    const defenders = group.candidates.filter(candidate =>
+        (candidate.terrainBonus || 0) > 0 && hasBattleCombatant(candidate));
+    const players = new Set();
+    group.candidates.forEach(candidate => {
+        if (!hasBattleCombatant(candidate)) return;
+        const playerMembers = getBattleCandidatePlayers(candidate);
+        if (defenders.some(defender =>
+            getBattleCandidatePlayers(defender).some(defenderPlayer =>
+                playerMembers.some(player => !arePlayersFriendly(player, defenderPlayer))))) {
+            playerMembers.forEach(player => players.add(player));
+        }
+    });
+    return [...players].map(player => ({ player, cardType }));
+}
+
+function openBattleLuckyCardWindow(group) {
+    const id = `battle-${gameState.round}-${nextBattleCardWindowId++}`;
+    gameState.pendingBattle = { id, group, started: false };
+    renderBattleLuckyCards(group, id);
+    return id;
+}
+
+function closeBattleLuckyCardWindow(id) {
+    if (gameState.pendingBattle?.id !== id) return;
+    gameState.pendingBattle = null;
+    renderBattleLuckyCards(null, null, []);
 }
 
 function casualtyChance(unit, battleProbability, isLoser, siege, contents = [unit]) {

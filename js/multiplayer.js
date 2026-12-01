@@ -31,7 +31,9 @@ const Multiplayer = (() => {
         retryTimer: null,
         pendingCommit: null,
         pendingTimer: null,
-        draftSignature: null
+        draftSignature: null,
+        interceptPending: false,
+        interceptUntilRound: 0
     };
 
     const $ = id => document.getElementById(id);
@@ -307,6 +309,13 @@ const Multiplayer = (() => {
         if (row.game_id > m.gameId) return false;
         if (!m.started || row.game_id !== m.gameId) return true;
         const index = m.roster.findIndex(entry => entry && entry.userId === row.sender_id);
+        if (row.original_recipient_id) {
+            const recipient = m.roster.findIndex(entry => entry && entry.userId === row.original_recipient_id);
+            if (index >= 0 && recipient >= 0 && index !== m.myIndex && recipient !== m.myIndex &&
+                typeof row.body === 'string' && row.body.trim() && row.body.length <= 1000 &&
+                typeof PrivateChat !== 'undefined') PrivateChat.receiveIntercept(index, recipient, row.body);
+            return true;
+        }
         if (index < 0 || index === m.myIndex || typeof row.body !== 'string' ||
             !row.body.trim() || row.body.length > 1000) return true;
         if (typeof PrivateChat !== 'undefined') PrivateChat.receive(index, row.body);
@@ -395,10 +404,15 @@ const Multiplayer = (() => {
             handleArmourRequest(index, message.unitId);
         } else if (message.type === 'lucky-card') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
+            if (gameState.luckyCards[index].find(card => card.id === message.cardId)?.type === 'intercept') {
+                activateIntercept(index, message.cardId, message.target);
+                return;
+            }
             const error = useLuckyCard(index + 1, message.cardId, message.target);
             if (error) {
                 send(conn, { type: 'notice', text: error });
                 syncTo(index);
+                sendBattleTo(index);
                 return;
             }
             if (isPlayerImmobilized(gameState.turnIndex + 1)) {
@@ -407,6 +421,16 @@ const Multiplayer = (() => {
             }
             updatePlayerCards();
             renderBoard();
+            syncNow();
+        } else if (message.type === 'battle-card') {
+            if (message.gameId !== m.gameId || message.round !== gameState.round) return;
+            const error = useBattleLuckyCard(index + 1, message.cardId, message.battleId);
+            if (error) {
+                send(conn, { type: 'notice', text: error });
+                syncTo(index);
+                return;
+            }
+            updatePlayerCards();
             syncNow();
         } else if (message.type === 'purchase') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
@@ -602,6 +626,8 @@ const Multiplayer = (() => {
         gameState.planningTimeSeconds = planningTime;
         m.started = true;
         m.gameId++;
+        m.interceptPending = false;
+        m.interceptUntilRound = 0;
         gameState.multiplayer = true;
         if (typeof PrivateChat !== 'undefined') PrivateChat.reset();
         gameState.committed = [false, false, false, false];
@@ -687,6 +713,7 @@ const Multiplayer = (() => {
     }
 
     function checkAllCommitted() {
+        if (m.interceptPending) return;
         if (gameState.phase === 'RESOLVING') return;
         for (let i = 0; i < 4; i++) {
             if (!gameState.eliminated[i] && !gameState.committed[i]) return;
@@ -904,6 +931,7 @@ const Multiplayer = (() => {
                 forceMarch: gameState.forceMarch.map((tokens, i) => i === index ? tokens : []),
                 lastResourceProductionRound: gameState.lastResourceProductionRound,
                 objectives: gameState.objectives.map((objectives, i) => i === index ? objectives : []),
+                builderProgress: gameState.builderProgress,
                 missionBatches: (gameState.missionBatches || [null, null, null, null])
                     .map((batch, i) => i === index ? batch : null),
                 missionPoints: (gameState.missionPoints || [0, 0, 0, 0])
@@ -977,7 +1005,10 @@ const Multiplayer = (() => {
         clearTimeout(m.syncTimer);
         m.syncTimer = null;
         broadcastSync(true);
-        broadcastToClients({ type: 'anim', moves: moves.map(stripResourceStoresFromPlan) });
+        broadcastToClients({ type: 'anim', moves: moves.map(move => {
+            const { visibleTargetIds, ...publicMove } = move;
+            return stripResourceStoresFromPlan(publicMove);
+        }) });
     }
 
     function battleMessage() {
@@ -989,6 +1020,9 @@ const Multiplayer = (() => {
             color: clashResult.style.color,
             rolls: battleRollsEl.innerHTML,
             target: battleTargetSquare,
+            battleId: gameState.pendingBattle?.started ? null : gameState.pendingBattle?.id || null,
+            cardOptions: gameState.pendingBattle?.started ? [] :
+                getBattleLuckyCardOptions(gameState.pendingBattle?.group),
             pendingCapture: gameState.pendingCapture ? {
                 ...gameState.pendingCapture,
                 contents: gameState.pendingCapture.contents.map(stripResourceStore)
@@ -1205,6 +1239,7 @@ const Multiplayer = (() => {
             forceMarch: game.forceMarch || [[], [], [], []],
             lastResourceProductionRound: game.lastResourceProductionRound,
             objectives: game.objectives,
+            builderProgress: game.builderProgress || [1, 2, 3, 4].map(() => ({ castles: [], resources: [] })),
             missionBatches: game.missionBatches || [null, null, null, null],
             missionPoints: game.missionPoints || [0, 0, 0, 0],
             scores: game.scores,
@@ -1270,6 +1305,8 @@ const Multiplayer = (() => {
     function applyBattle(message) {
         gameState.pendingCapture = message.pendingCapture || null;
         renderCaptureChoices();
+        renderBattleLuckyCards(null, message.battleId, message.cardOptions || [],
+            message.battleId ? [m.myIndex + 1] : []);
         battleCandidatesEl.innerHTML = message.candidates;
         clashResult.innerText = message.result === 'Ready' ? 'Ready — the host starts the battle' : message.result;
         clashResult.style.color = message.color;
@@ -1284,6 +1321,7 @@ const Multiplayer = (() => {
                 requestAnimationFrame(updateBattleConnector);
             }
         } else {
+            renderBattleLuckyCards(null, null, []);
             clashOverlay.classList.add('hidden');
             clearBattleTarget();
         }
@@ -1382,12 +1420,111 @@ const Multiplayer = (() => {
     }
 
     function requestLuckyCard(cardId, target) {
+        if (isHost()) {
+            if (PlanningTimer.expired()) { expirePlanning(); return; }
+            activateIntercept(m.myIndex, cardId, target);
+            return;
+        }
         if (!m.conn || !m.conn.open) {
             toast('Not connected to the room. Lucky Card was not sent.');
             return;
         }
         m.conn.send({ type: 'lucky-card', cardId, target, gameId: m.gameId, round: gameState.round })
             .catch(error => toast(`Could not send Lucky Card: ${error.message}`));
+    }
+
+    function requestBattleLuckyCard(cardId, battleId) {
+        if (isHost()) {
+            const error = useBattleLuckyCard(m.myIndex + 1, cardId, battleId);
+            if (error) toast(error);
+            else {
+                updatePlayerCards();
+                syncNow();
+            }
+            return;
+        }
+        if (!m.conn || !m.conn.open) {
+            toast('Not connected to the room. Battle Lucky Card was not sent.');
+            return;
+        }
+        m.conn.send({
+            type: 'battle-card', cardId, battleId, gameId: m.gameId, round: gameState.round
+        }).catch(error => toast(`Could not send Battle Lucky Card: ${error.message}`));
+    }
+
+    async function activateIntercept(index, cardId, target) {
+        const notify = text => {
+            if (index === m.myIndex) toast(text);
+            else send(m.slots[index]?.conn, { type: 'notice', text });
+        };
+        if (m.interceptPending) {
+            notify('Another interception is being activated. Try again.');
+            return;
+        }
+        const hand = gameState.luckyCards[index];
+        const cardIndex = hand.findIndex(card => card.id === cardId && card.type === 'intercept');
+        if (cardIndex < 0) { notify('That Lucky Card is not in your hand.'); return; }
+        const recipient = m.roster[index]?.userId;
+        const targetId = Number.isInteger(target) ? m.roster[target - 1]?.userId : null;
+        if (!recipient || !targetId) { notify('Choose another player in the match.'); return; }
+        const card = hand[cardIndex];
+        const error = useLuckyCard(index + 1, cardId, target);
+        if (error) { notify(error); return; }
+        const gameId = m.gameId;
+        const round = gameState.round;
+        const pending = {};
+        m.interceptPending = pending;
+        try {
+            while (m.started && m.gameId === gameId) {
+                try {
+                    await m.peer.rpc('pax_activate_intercept', {
+                        p_code: m.code, p_game: gameId, p_round: round,
+                        p_interceptor: recipient, p_target: targetId
+                    });
+                    break;
+                } catch (reason) {
+                    if (reason.code) throw reason;
+                    console.error('Interception activation could not be confirmed:', reason);
+                    notify('Waiting to confirm Intercept Messenger activation.');
+                    await new Promise(resolve => setTimeout(resolve, 5000));
+                }
+            }
+            if (m.started && m.gameId === gameId) {
+                m.interceptUntilRound = Math.max(m.interceptUntilRound, round + 2);
+                notify(`Intercept Messenger activated through round ${round + 2}.`);
+                updatePlayerCards();
+                syncNow();
+            }
+        } catch (reason) {
+            console.error('Could not activate interception:', reason);
+            if (m.started && m.gameId === gameId) {
+                hand.splice(cardIndex, 0, card);
+                notify(`Intercept Messenger was not used: ${reason.message}`);
+                updatePlayerCards();
+                syncNow();
+            }
+        } finally {
+            if (m.interceptPending === pending) m.interceptPending = false;
+            if (m.started && m.gameId === gameId) checkAllCommitted();
+        }
+    }
+
+    async function advanceInterceptRound(nextRound) {
+        if (m.interceptUntilRound < nextRound - 1) return;
+        const gameId = m.gameId;
+        while (m.started && m.gameId === gameId) {
+            try {
+                await m.peer.rpc('pax_advance_intercept_round', {
+                    p_code: m.code, p_game: gameId, p_round: nextRound
+                });
+                return;
+            } catch (error) {
+                console.error('Could not advance interception round:', error);
+                toast('Waiting for private-message synchronization before advancing the round.');
+                await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+        }
+        throw new Error('Match ended while synchronizing interceptions.');
     }
 
     function requestCaptureDecision(captureId, unitId, fate) {
@@ -1558,6 +1695,7 @@ const Multiplayer = (() => {
     return {
         showMainMenu,
         isHost,
+        syncNow,
         isEditingSetup: () => m.editingSetup,
         setupMatchesRoom,
         confirmSetup,
@@ -1567,6 +1705,7 @@ const Multiplayer = (() => {
         requestArmourUpgrade,
         requestPurchase,
         requestLuckyCard,
+        requestBattleLuckyCard,
         requestCaptureDecision,
         requestDiplomacy,
         requestResourceTrade,
@@ -1584,6 +1723,7 @@ const Multiplayer = (() => {
         onBoardRendered,
         broadcastResolutionStart,
         beginNextRound,
+        advanceInterceptRound,
         onGameOver,
         onNewGameRequested,
         getBadge,

@@ -10,6 +10,49 @@ function renderBattleRolls(rolls) {
     </details>`;
 }
 
+function renderBattleLuckyCards(group, battleId, options = group ? getBattleLuckyCardOptions(group) : [],
+    playerFilter = null) {
+    const container = document.getElementById('battle-lucky-cards');
+    if (!container) return;
+    const localPlayers = playerFilter === null
+        ? gameState.multiplayer
+            ? [Multiplayer.getMyIndex() + 1]
+            : [...new Set(options.map(option => option.player))]
+        : playerFilter;
+    const buttons = options.length
+        ? ['<span class="battle-card-hint">Eligible attackers may cancel terrain defence before the roll.</span>']
+        : [];
+    localPlayers.forEach(player => {
+        options.filter(option => option.player === player).forEach(option => {
+            const card = gameState.luckyCards[player - 1]?.find(entry => entry.type === option.cardType);
+            if (!card) return;
+            buttons.push(`<button type="button" class="btn btn-secondary" data-battle-card="${escapeHtml(card.id)}" data-battle-id="${escapeHtml(battleId)}" data-battle-player="${player}">Player ${player}: Use ${escapeHtml(LUCKY_CARD_TYPES[card.type].label)}</button>`);
+        });
+    });
+    container.innerHTML = buttons.join('');
+    container.classList.toggle('hidden', !buttons.length);
+}
+
+if (typeof document !== 'undefined') {
+    document.getElementById('battle-lucky-cards')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-battle-card]');
+        if (!button || button.disabled) return;
+        const player = Number(button.dataset.battlePlayer);
+        if (gameState.multiplayer && !Multiplayer.isHost()) {
+            Multiplayer.requestBattleLuckyCard(button.dataset.battleCard, button.dataset.battleId);
+            button.disabled = true;
+            return;
+        }
+        const error = useBattleLuckyCard(player, button.dataset.battleCard, button.dataset.battleId);
+        if (error) {
+            hintTextEl.innerText = error;
+            return;
+        }
+        updatePlayerCards();
+        if (gameState.multiplayer) Multiplayer.syncNow();
+    });
+}
+
 function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds = new Set()) {
     const candidateData = getBattleCandidateData(group);
     battleCandidatesEl.innerHTML = candidateData.map(entry => {
@@ -23,14 +66,14 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
                 const isRetreating = retreatedUnitIds.has(unit.id);
                 const winnerCasualtyOdds = Math.round(casualtyChance(
                     unit,
-                    entry.probability,
+                    entry.casualtyProbability,
                     false,
                     entry.towerDefender,
                     entry.contents
                 ) * 100);
                 const loserCasualtyOdds = Math.round(casualtyChance(
                     unit,
-                    entry.probability,
+                    entry.casualtyProbability,
                     true,
                     entry.towerDefender,
                     entry.contents
@@ -57,10 +100,10 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
             entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
             entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average of per-unit penalties, applied before the odds curve`) : '',
             entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% strength before the odds curve`) : '',
-            entry.moraleBonus ? battleStat('♛', `+${Math.round(entry.moraleBonus * 100)}%`, `Morale: +${Math.round(entry.moraleBonus * 100)}% · King +10%, Queen/Bishop +5%`) : '',
+            entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
             entry.towerDefenderBonus > 1
                 ? battleStat('♜', `×${entry.towerDefenderBonus}`,
-                    `Stationary Tower defence ×${entry.towerDefenderBonus}`) : ''
+                    `Stationary Tower defence ×${entry.towerDefenderBonus} · each Tower contributes 0.5 raw strength before bonuses, but counts fully for stack size`) : ''
         ].join('');
         return `
             <div class="battle-candidate">

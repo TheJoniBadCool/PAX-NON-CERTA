@@ -58,6 +58,7 @@ function rebelProvince(province, owner, completedRound) {
                 queueRetreat(player, prisoners.map(restorePrisoner), [r, c], true, completedRound);
             });
             if (remainingTowers.length) {
+                if (typeof recordDefendorCastleLoss === 'function') recordDefendorCastleLoss(owner);
                 piece.player = REBEL_PLAYER_ID;
                 piece.contents = remainingTowers.map(unit => ({ ...unit, player: REBEL_PLAYER_ID }));
                 piece.type = 'r';

@@ -86,7 +86,7 @@ function updateRoundDisplay() {
     const productionInterval = getResourceProductionInterval();
     const roundsUntilProduction = productionInterval - completedRounds % productionInterval;
     const roundLabel = roundsUntilProduction === 1 ? 'round' : 'rounds';
-    const description = `Round clock: round ${cycleProgress} of ${interval} in the temporary objective cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new temporary objectives at the end of each cycle; resource production in ${roundsUntilProduction} ${roundLabel}`;
+    const description = `Round clock: round ${cycleProgress} of ${interval} in the mission cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new missions at the end of each cycle; resource production in ${roundsUntilProduction} ${roundLabel}`;
     document.querySelectorAll('#round-clock-slices .round-clock-slice').forEach((slice, index) => {
         slice.classList.toggle('filled', index < cycleProgress);
     });
@@ -96,6 +96,8 @@ function updateRoundDisplay() {
     renderObjectives();
 }
 
+let completedGoalsPlayer = null;
+
 function renderObjectives() {
     const panel = document.getElementById('objectives-panel');
     const visible = gameState.multiplayer || gameState.phase === 'PLANNING';
@@ -103,6 +105,13 @@ function renderObjectives() {
     const rows = document.getElementById('objectives-list');
     const temporaryPanel = document.getElementById('temporary-objectives-panel');
     const temporaryRows = document.getElementById('temporary-objectives-list');
+    const completedGoals = document.getElementById('completed-goals');
+    const completedObjectives = document.getElementById('completed-objectives-list');
+    const completedMissions = document.getElementById('completed-missions-list');
+    if (!visible || completedGoalsPlayer !== gameState.turnIndex) completedGoals.open = false;
+    completedGoalsPlayer = visible ? gameState.turnIndex : null;
+    completedObjectives.innerHTML = '';
+    completedMissions.innerHTML = '';
     rows.innerHTML = '';
     temporaryRows.innerHTML = '';
     temporaryPanel.classList.add('hidden');
@@ -110,26 +119,34 @@ function renderObjectives() {
     document.getElementById('temporary-objectives-summary').innerText = '';
     if (!visible) return;
     const index = gameState.turnIndex;
-    document.getElementById('objectives-title').innerText = `${PLAYERS[index].name} objectives`;
+    document.getElementById('objectives-title').innerText = `${PLAYERS[index].name} objectives and missions`;
     document.getElementById('objectives-score').innerText = `${gameState.scores[index]} pts | Win: 20 | Defeat: -20`;
     rows.innerHTML = gameState.objectives[index].map(objective => `
         <li class="objective-item${objective.completed ? ' objective-completed' : ''}">
-            <input type="checkbox" disabled ${objective.completed ? 'checked' : ''} aria-label="${escapeHtml(getObjectiveLabel(objective))}">
+            <input type="checkbox" disabled ${objective.completed ? 'checked' : ''} aria-label="${escapeHtml(getObjectiveLabel(objective, index + 1))}">
             <span class="${objective.points < 0 ? 'objective-penalty' : 'objective-reward'}">${objective.points > 0 ? '+' : ''}${objective.points}</span>
-            <span class="objective-label">${escapeHtml(getObjectiveLabel(objective))}</span>
+            <span class="objective-label">${escapeHtml(getObjectiveLabel(objective, index + 1))}</span>
         </li>
     `).join('');
     const batch = gameState.missionBatches?.[index];
+    const renderCompleted = (label, points) =>
+        `<li class="objective-item objective-completed"><span aria-hidden="true">✓</span><span class="${points < 0 ? 'objective-penalty' : 'objective-reward'}">${points > 0 ? '+' : ''}${points}</span><span class="objective-label">${escapeHtml(label)}</span></li>`;
+    completedObjectives.innerHTML = gameState.objectives[index].filter(objective => objective.completed)
+        .map(objective => renderCompleted(getObjectiveLabel(objective, index + 1), objective.points)).join('') ||
+        '<li>None yet</li>';
+    completedMissions.innerHTML = (batch?.completedMissions || [])
+        .map(mission => renderCompleted(getMissionLabel(mission), mission.points)).join('') ||
+        '<li>None yet</li>';
     if (batch) {
         temporaryPanel.classList.remove('hidden');
         document.getElementById('temporary-objectives-summary').innerText =
-            `Through round ${batch.expiresRound} · permanent mission points ${gameState.missionPoints[index] >= 0 ? '+' : ''}${gameState.missionPoints[index]} · −2 if none succeed`;
+            `Refresh after round ${batch.expiresRound} · mission points ${gameState.missionPoints[index] >= 0 ? '+' : ''}${gameState.missionPoints[index]} · −2 if none succeed (when available)`;
         temporaryRows.innerHTML = batch.missions.map((mission, missionIndex) => {
             const label = getMissionLabel(mission);
             return `<li class="objective-item mission-item${mission.status === 'completed' ? ' objective-completed' : ''}">
                 <input type="checkbox" disabled ${mission.status === 'completed' ? 'checked' : ''} aria-label="${escapeHtml(label)}">
                 <span class="objective-reward">+${mission.points}</span>
-                <span class="objective-label">${escapeHtml(label)}</span>
+                <span class="objective-label">${escapeHtml(label)}${mission.status === 'failed' ? ' (failed)' : ''}</span>
                 <button type="button" class="mission-locate" data-mission-index="${missionIndex}" aria-label="Locate ${escapeHtml(label)}" title="Highlight target squares without changing visibility">🔍</button>
             </li>`;
         }).join('');
@@ -175,9 +192,9 @@ function renderLuckyCards(player, visible) {
         const targets = card.type === 'steal'
             ? RESOURCE_TYPES.map(resource =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${resource.key}">${resource.icon} ${resource.label}</button>`).join('')
-            : card.type === 'burglar' || card.type === 'immobilize'
+            : card.type === 'burglar' || card.type === 'immobilize' || card.type === 'intercept'
             ? PLAYERS.filter(other => other.id !== player && gameState.activePlayers[other.id - 1] &&
-                !gameState.eliminated[other.id - 1]).map(other =>
+                (card.type === 'intercept' || !gameState.eliminated[other.id - 1])).map(other =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${other.id}">${escapeHtml(other.name)}</button>`).join('')
             : card.type === 'sabotage'
             ? getProvinceOwners(gameState.board).map((owner, province) => {
@@ -189,12 +206,34 @@ function renderLuckyCards(player, visible) {
             }).join('') || '<span>No eligible other-player provinces.</span>'
             : card.type === 'harvest'
             ? `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}">Refill all provinces</button>`
+            : card.type === 'rebel-pawn'
+            ? getRebelPawnTargets(player).map(({ id, province, row, column }) =>
+                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${id}">${coordsToNotation(row, column)} · Province ${province + 1}</button>`
+            ).join('') || '<span>No eligible empty squares.</span>'
+            : card.type === 'prisoner-release'
+            ? getPrisonerReleaseTargets(player).length
+                ? `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}">Release a random prisoner</button>`
+                : '<span>No prisoners held by a hostile player.</span>'
+            : card.type === 'rally-home'
+            ? getRallyHomeTargets(player).map(({ entry }) =>
+                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(entry.id)}">${entry.contents.map(unit => escapeHtml(getUnitName(unit))).join(', ')} · ${Math.max(entry.reentryRound - gameState.round, 0)} rounds</button>`
+            ).join('') || '<span>No retreating armies to rally.</span>'
+            : card.type === 'free-upgrade'
+            ? getFreeUpgradeTargets(player).map(({ action, unit, row, column }) =>
+                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(`${action}:${unit.id}`)}">${action === 'castle' ? 'Castle' : 'Armour'} · ${escapeHtml(getUnitName(unit))} · ${coordsToNotation(row, column)}</button>`).join('') ||
+                '<span>No eligible Castle or armour upgrades.</span>'
+            : card.type === 'harass'
+            ? getHarassTargets(player).map(({ piece, row, column }) =>
+                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">Harrass one random unit · ${escapeHtml(PLAYERS[piece.player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||
+                '<span>No visible hostile pieces have an eligible unit.</span>'
+            : card.type === 'ambush-ward' || card.type === 'highground-ward'
+            ? '<span>Play immediately before an eligible battle roll.</span>'
             : getForceMarchTargets(player).map(({ piece, row, column }) =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">${escapeHtml(PLAYERS[player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||
                 '<span>Available only on even-numbered rounds for stacks that can leave their square.</span>';
         return `<div class="lucky-card-entry"><button type="button" class="lucky-card-button" data-lucky-select="${card.id}" aria-expanded="false" aria-label="${escapeHtml(tooltip)}" title="${escapeHtml(tooltip)}"${enabled ? '' : ' disabled'}>${type.icon}</button><div class="lucky-card-targets hidden" data-lucky-targets="${card.id}"><span>${escapeHtml(type.description)}</span>${targets}</div></div>`;
     }).join('');
-    const catalog = Object.values(LUCKY_CARD_TYPES).map(type =>
+    const catalog = getLuckyCardTypes().map(key => LUCKY_CARD_TYPES[key]).map(type =>
         `<li><span class="lucky-card-catalog-icon">${type.icon}</span><span><strong>${escapeHtml(type.label)}</strong><br>${escapeHtml(type.description)}</span></li>`
     ).join('');
     panel.querySelector('.lucky-card-options').innerHTML =

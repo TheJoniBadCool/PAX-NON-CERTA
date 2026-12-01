@@ -151,9 +151,9 @@
             const player = gameState.turnIndex + 1;
             const card = gameState.luckyCards[player - 1].find(entry => entry.id === use.dataset.luckyUse);
             if (!card) return;
-            const target = ['immobilize', 'burglar', 'sabotage'].includes(card.type)
+            const target = ['immobilize', 'burglar', 'sabotage', 'intercept'].includes(card.type)
                 ? Number(use.dataset.luckyTarget) : use.dataset.luckyTarget;
-            if (gameState.multiplayer && !Multiplayer.isHost()) {
+            if (gameState.multiplayer && (!Multiplayer.isHost() || card.type === 'intercept')) {
                 Multiplayer.requestLuckyCard(card.id, target);
                 return;
             }
@@ -280,6 +280,7 @@
                     return;
                 }
                 siege.attackers = siege.attackers.filter(entry => entry !== attacker);
+                if (typeof recordMissionSiegeCancel === 'function') recordMissionSiegeCancel(move, siege);
                 const location = isPubliclyVisiblePiece(piece, [move.from])
                     ? `at ${coordsToNotation(...siege.towerSquare)}` : 'out of sight';
                 logAction(`🏳️ Player ${move.player} cancelled a siege ${location}.`);
@@ -462,6 +463,7 @@
             gameState.diplomacyReviewer = null;
             gameState.resourceTrades = [];
             gameState.nextResourceTradeId = 1;
+            gameState.builderProgress = [1, 2, 3, 4].map(() => ({ castles: [], resources: [] }));
             document.getElementById('resource-trade-modal').classList.add('hidden');
             gameState.pendingSpoils = null;
             document.getElementById('allied-spoils-modal').classList.add('hidden');
@@ -1619,6 +1621,12 @@
             rejectInvalidTowerAttacks(allIntendedMoves);
             rejectPrisonerMoveConflicts(allIntendedMoves);
 
+            const visibilityByPlayer = PLAYERS.map(player => getFogVisibility(player.id));
+            allIntendedMoves.forEach(move => {
+                move.visibleTargetIds = getVisiblePieces(...move.to, move.player,
+                    visibilityByPlayer[move.player - 1]).map(piece => piece.id);
+            });
+
             // Remove each selected group atomically from its source stack before
             // resolving its destination.
             const unmergeMoves = allIntendedMoves.filter(item => item.isUnmerge);
@@ -1668,8 +1676,28 @@
                 });
 
             registerSiegeStarts(allIntendedMoves);
+            joinAlliedSiegeAssaults(allIntendedMoves);
             if (gameState.multiplayer) Multiplayer.broadcastResolutionStart(allIntendedMoves);
             await animatePlannedMovements(allIntendedMoves);
+
+            const earlySallies = createSallyGroups(allIntendedMoves).filter(group =>
+                allIntendedMoves.some(move => !move.invalid && move.siegeAssault && move.siegeId === group.siegeId));
+            for (const group of earlySallies) {
+                await processCollisionGroup(group);
+                allIntendedMoves.filter(move => move.siegeAssault && move.siegeId === group.siegeId)
+                    .forEach(move => {
+                        const source = getPieceByIdAt(...move.from, move.pieceId);
+                        const siege = getSiegeForAttacker(move.pieceId);
+                        if (!source || !siege || siege.id !== move.siegeId ||
+                            !getCombatContents(source).some(unit => getUnitType(unit) === 'p')) {
+                            move.invalid = true;
+                        } else {
+                            move.contents = getPieceContents(source);
+                            move.pieceType = source.type;
+                        }
+                    });
+                renderBoard();
+            }
 
             // Maps to track target destinations & path swaps
             const destinationMap = {}; // "r_c" => list of move intents
@@ -1683,7 +1711,9 @@
 
             const resolvedPieceIDs = new Set();
             const collisionGroups = [];
-            const sallyGroups = createSallyGroups(allIntendedMoves);
+            const earlySallyIds = new Set(earlySallies.map(group => group.siegeId));
+            const sallyGroups = createSallyGroups(allIntendedMoves)
+                .filter(group => !earlySallyIds.has(group.siegeId));
             applySiegeCancellations(allIntendedMoves);
 
             // Detect only two-way opposing interceptions. Same-player exchanges
@@ -1845,6 +1875,7 @@
             gameState.plans = [[], [], [], []];
             applySiegeRoundProgress();
             updateHillHeld(hillOccupants, allIntendedMoves);
+            if (gameState.multiplayer) await Multiplayer.advanceInterceptRound(gameState.round + 1);
             gameState.round++;
             gameState.forceMarch = [[], [], [], []];
             updateRoundDisplay();
@@ -1893,6 +1924,7 @@
                     return;
                 }
                 if (group.type === 'TARGET') {
+                    if (typeof recordPacifistBattle === 'function') recordPacifistBattle(group);
                     const candidatesByPlayer = {};
                     group.candidates.forEach(candidate => {
                         if (!candidatesByPlayer[candidate.player]) {
@@ -2001,8 +2033,9 @@
                 clashOverlay.classList.remove('hidden');
                 setBattleTarget(group);
                 renderBattleCandidates(group);
+                const battleId = openBattleLuckyCardWindow(group);
                 battleRollsEl.innerHTML = '';
-                const activeCandidateData = getBattleCandidateData(group);
+                let activeCandidateData = getBattleCandidateData(group);
                 cancelBattleMovementPaths(group.candidates);
                 if (typeof recordMissionBattle === 'function') recordMissionBattle(group.candidates);
                 const captureOnly = activeCandidateData.filter(entry => entry.combatContents.length).length === 1 &&
@@ -2014,10 +2047,13 @@
 
                 btnStartBattle.onclick = () => {
                     btnStartBattle.onclick = null;
+                    if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
+                    renderBattleLuckyCards(null, null, []);
                     btnStartBattle.classList.add('hidden');
                     clashResult.innerText = "Fighting...";
 
                     setTimeout(() => {
+                        activeCandidateData = getBattleCandidateData(group);
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
                         let survivorIdx = activeCandidateData.length - 1;
@@ -2050,7 +2086,7 @@
                             survivors: getPieceContents(survivor), casualties: [], captured: []
                         } : resolveCandidateCasualties(
                             survivor,
-                            winnerData ? winnerData.probability : 0,
+                            winnerData ? winnerData.casualtyProbability : 0,
                             false,
                             towerDefender && !getPieceContents(survivor).some(unit => getUnitType(unit) === 'r'),
                             battleRolls
@@ -2076,6 +2112,10 @@
                                     ? getPieceAt(tr, tc)
                                     : null;
                                 if (conqueredTower && isTowerPiece(conqueredTower)) {
+                                    if (cand.player <= PLAYERS.length && conqueredTower.player !== cand.player &&
+                                        typeof recordDefendorCastleLoss === 'function') {
+                                        recordDefendorCastleLoss(conqueredTower.player);
+                                    }
                                     const capturedTowers = getPieceContents(conqueredTower)
                                         .filter(unit => getUnitType(unit) === 'r')
                                         .map(unit => ({
@@ -2101,7 +2141,7 @@
                             const isSiege = towerSiege;
                             const result = resolveCandidateCasualties(
                                 cand,
-                                candidateData ? candidateData.probability : 0,
+                                candidateData ? candidateData.casualtyProbability : 0,
                                 true,
                                 isSiege,
                                 battleRolls
@@ -2111,6 +2151,10 @@
                             const retained = [];
                             result.survivors.forEach(unit => {
                                 if (isSiege && getUnitType(unit) === 'r') {
+                                    if (survivor.player <= PLAYERS.length && survivor.player !== cand.player &&
+                                        typeof recordDefendorCastleLoss === 'function') {
+                                        recordDefendorCastleLoss(cand.player);
+                                    }
                                     const captured = {
                                         ...unit,
                                         player: survivor.player,
@@ -2206,6 +2250,7 @@
                     battleRollsEl.innerHTML = '';
                     btnStartBattle.onclick = null;
                     btnProceedBattle.onclick = null;
+                    closeBattleLuckyCardWindow(battleId);
                     resolve();
                 };
                 if (captureOnly) btnStartBattle.onclick();
@@ -2268,7 +2313,7 @@
                             survivors: getPieceContents(survivor), casualties: [], captured: []
                         } : resolveCandidateCasualties(
                             survivor,
-                            winnerData ? winnerData.probability : 0,
+                            winnerData ? winnerData.casualtyProbability : 0,
                             false,
                             false,
                             battleRolls
@@ -2279,7 +2324,7 @@
                             const candidateData = candidateDataById.get(candidate.pieceId);
                             const result = resolveCandidateCasualties(
                                 candidate,
-                                candidateData ? candidateData.probability : 0,
+                                candidateData ? candidateData.casualtyProbability : 0,
                                 true,
                                 false,
                                 battleRolls

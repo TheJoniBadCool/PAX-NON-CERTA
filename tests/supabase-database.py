@@ -9,6 +9,7 @@ import psycopg
 HOST = "00000000-0000-0000-0000-000000000001"
 GUEST = "00000000-0000-0000-0000-000000000002"
 OTHER = "00000000-0000-0000-0000-000000000003"
+FOURTH = "00000000-0000-0000-0000-000000000004"
 
 
 def main():
@@ -27,11 +28,12 @@ def main():
                     grant usage on schema auth to authenticated;
                     create publication supabase_realtime;
                 """)
-                for user in (HOST, GUEST, OTHER):
+                for user in (HOST, GUEST, OTHER, FOURTH):
                     db.execute("insert into auth.users values (%s)", (user,))
                 migration = Path("supabase/multiplayer.sql").read_text()
                 db.execute(migration)
                 db.execute(Path("supabase/private-messaging.sql").read_text())
+                db.execute(Path("supabase/intercept-messenger.sql").read_text())
                 db.execute("set role authenticated")
 
                 def acting_as(user):
@@ -122,7 +124,85 @@ def main():
 
                 acting_as(HOST)
                 assert db.execute("select body from public.pax_private_messages").fetchone()[0] == "hello host"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
                 db.execute("select public.pax_send_private('ABCDE', null, %s, 1, 'hello guest')", (GUEST,))
+                acting_as(GUEST)
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                try:
+                    db.execute("select public.pax_activate_intercept('ABCDE', 1, 1, %s, %s)", (GUEST, OTHER))
+                    raise AssertionError("Only the host can activate interceptions")
+                except psycopg.errors.RaiseException:
+                    pass
+                assert db.execute("select count(*) from public.pax_private_messages").fetchone()[0] == 0
+                acting_as(HOST)
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 1, %s, %s)", (HOST, OTHER))
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 1, %s, %s)", (HOST, GUEST))
+                acting_as(OTHER)
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'intercepted')",
+                           (other_connection, GUEST))
+                assert db.execute("select count(*) from public.pax_private_messages").fetchone()[0] == 0
+                acting_as(HOST)
+                rows = db.execute("select sender_id, original_recipient_id, body from public.pax_private_messages").fetchall()
+                assert len(rows) == 1 and str(rows[0][0]) == OTHER and str(rows[0][1]) == GUEST
+                assert rows[0][2] == "intercepted", "Overlapping targets produce one copy"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                acting_as(GUEST)
+                rows = db.execute("select original_recipient_id, body from public.pax_private_messages").fetchall()
+                assert rows == [(None, "intercepted")]
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                acting_as(HOST)
+                for round_number in (2, 3):
+                    db.execute("select public.pax_advance_intercept_round('ABCDE', 1, %s)", (round_number,))
+                    acting_as(GUEST)
+                    db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, %s)",
+                               (connection, OTHER, f"round {round_number}"))
+                    acting_as(HOST)
+                    assert db.execute("select body from public.pax_private_messages").fetchone()[0] == f"round {round_number}"
+                    db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                db.execute("select public.pax_advance_intercept_round('ABCDE', 1, 4)")
+                db.execute("select public.pax_advance_intercept_round('ABCDE', 1, 4)")
+                acting_as(GUEST)
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'expired')", (connection, OTHER))
+                acting_as(HOST)
+                assert db.execute("select count(*) from public.pax_private_messages").fetchone()[0] == 0
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 4, %s, %s)", (HOST, OTHER))
+                db.execute("select public.pax_advance_intercept_round('ABCDE', 1, 5)")
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 5, %s, %s)", (HOST, OTHER))
+                for round_number in (6, 7):
+                    db.execute("select public.pax_advance_intercept_round('ABCDE', 1, %s)", (round_number,))
+                acting_as(GUEST)
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'refreshed')", (connection, OTHER))
+                acting_as(HOST)
+                assert db.execute("select body from public.pax_private_messages").fetchone()[0] == "refreshed"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                db.execute("select public.pax_advance_intercept_round('ABCDE', 1, 8)")
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 12, %s, %s)", (HOST, OTHER))
+                acting_as(GUEST)
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'later activation')", (connection, OTHER))
+                acting_as(HOST)
+                assert db.execute("select body from public.pax_private_messages").fetchone()[0] == "later activation"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                acting_as(FOURTH)
+                fourth_connection = db.execute("select public.pax_connect('ABCDE')").fetchone()[0]
+                acting_as(HOST)
+                db.execute("select public.pax_activate_intercept('ABCDE', 1, 12, %s, %s)", (FOURTH, GUEST))
+                acting_as(GUEST)
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'two spies')", (connection, OTHER))
+                acting_as(HOST)
+                assert db.execute("select body from public.pax_private_messages").fetchone()[0] == "two spies"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                acting_as(FOURTH)
+                assert db.execute("select body from public.pax_private_messages").fetchone()[0] == "two spies"
+                db.execute("select public.pax_ack_private_messages(array(select id from public.pax_private_messages))")
+                db.execute("select public.pax_send_private('ABCDE', %s, %s, 1, 'my conversation')",
+                           (fourth_connection, GUEST))
+                assert db.execute("select count(*) from public.pax_private_messages").fetchone()[0] == 0
+                try:
+                    db.execute("select * from public.pax_interceptions")
+                    raise AssertionError("Interception metadata must not be readable")
+                except psycopg.errors.InsufficientPrivilege:
+                    pass
+                acting_as(HOST)
                 db.execute("select public.pax_close_room('ABCDE')")
                 assert db.execute("select count(*) from public.pax_turns").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.pax_messages").fetchone()[0] == 0

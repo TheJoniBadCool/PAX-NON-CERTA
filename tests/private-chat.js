@@ -73,6 +73,16 @@ async function run() {
     assert(!get('private-chat-p2').classList.contains('private-chat-unread'));
     chat.receive(2, 'other');
     assert(get('private-chat-p3').classList.contains('private-chat-unread'));
+    chat.receiveIntercept(1, 2, '<secret>');
+    assert(!get('intercept-inbox').classList.contains('hidden'));
+    assert.match(get('intercept-inbox')['aria-label'], /unread/);
+    get('intercept-inbox').handlers.click();
+    assert.equal(get('private-chat-title').textContent, 'Intercepted messages');
+    assert(get('private-chat-form').classList.contains('hidden'));
+    assert.equal(get('private-chat-messages').children[0].children[0].textContent, 'Alice → Bob: ');
+    assert.equal(get('private-chat-messages').children[0].children[1].textContent, '<secret>');
+    get('private-chat-p2').handlers.click();
+    assert(!get('private-chat-form').classList.contains('hidden'));
     get('private-chat-input').value = ' hello ';
     await get('private-chat-form').handlers.submit({ preventDefault() {} });
     assert.deepEqual(sent, [{ index: 1, body: 'hello' }]);
@@ -89,6 +99,7 @@ async function run() {
     assert(get('private-chat').classList.contains('hidden'));
     assert(!get('private-chat-p2').classList.contains('private-chat-unread'));
     assert(!get('private-chat-p3').classList.contains('private-chat-unread'));
+    assert(get('intercept-inbox').classList.contains('hidden'));
     context.gameState.multiplayer = false;
     chat.renderButtons();
     assert(get('private-chat-p2').classList.contains('hidden'));

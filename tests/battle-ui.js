@@ -41,7 +41,7 @@ const tower = candidate(1, 'r', 1, 1, 2);
 tower.isStationary = true;
 tower.contents.push(createUnit(1, 'p', 'defender'), createUnit(1, 'k', 'king'));
 renderBattleCandidates({ candidates: [tower, candidate(2, 'p', 1)] });
-for (const description of ['Stationary Tower defence ×3', 'XP +5%', 'Armour +10%', 'Morale:', 'Size advantage:']) {
+for (const description of ['Stationary Tower defence ×1.2', 'XP +5%', 'Armour +10%', 'Win bonus:', 'Size advantage:']) {
     assert(battleCandidatesEl.innerHTML.includes(description), `${description} must remain discoverable`);
 }
 

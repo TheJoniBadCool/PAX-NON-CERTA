@@ -72,6 +72,69 @@ let data = api.getBattleCandidateData({ candidates: [candidate([routedPawn]), en
 close(data[0].rawWeight, 0.8);
 close(data[0].weight, Math.pow(0.8, 1.35));
 close(data[0].probability, Math.pow(0.8, 1.35) / (Math.pow(0.8, 1.35) + 1));
+const battlePawn = unit('p', 'battle-pawn');
+const kingData = api.getBattleCandidateData({
+    candidates: [candidate([battlePawn, unit('k', 'battle-king')]), enemy]
+});
+close(kingData[0].winBonus, 0.20);
+close(kingData[0].rawWeight, 1.20);
+assert(kingData[0].probability > 0.5, 'King bonus must improve win odds');
+close(kingData[0].casualtyProbability, Math.pow(1.10, 1.35) / (Math.pow(1.10, 1.35) + 1));
+close(kingData[1].casualtyProbability, 1 / (Math.pow(1.10, 1.35) + 1));
+for (const type of ['q', 'b']) {
+    const bonusData = api.getBattleCandidateData({
+        candidates: [candidate([unit('p', `${type}-pawn`), unit(type, `battle-${type}`)]), enemy]
+    });
+    close(bonusData[0].winBonus, 0.10);
+    close(bonusData[0].rawWeight, 1.10);
+    assert(bonusData[0].probability > 0.5, `${type} bonus must improve win odds`);
+    close(bonusData[0].casualtyProbability, Math.pow(1.05, 1.35) / (Math.pow(1.05, 1.35) + 1));
+}
+const attackingPawns = candidate([unit('p', 'attacker-1'), unit('p', 'attacker-2')]);
+const defendingTower = api.createUnit(2, 'r', 'defending-tower');
+const towerGarrison = {
+    ...candidate([defendingTower, api.createUnit(2, 'p', 'defending-pawn')], 2),
+    isStationary: true
+};
+const towerBattle = () => api.getBattleCandidateData({ candidates: [attackingPawns, towerGarrison] });
+let towerData = towerBattle();
+close(towerData[0].probability, Math.pow(2, 1.35) / (Math.pow(2, 1.35) + Math.pow(1.5, 1.35) * 1.2));
+assert.ok(Math.abs(towerData[0].probability - 0.55) < 0.005, 'Two Pawns should have about 55% odds against an unupgraded Tower and Pawn');
+close(towerData[0].casualtyProbability, towerData[0].probability);
+assert.equal(towerData[1].stackSize, 2, 'The Tower still counts fully for stack size advantage');
+close(towerData[1].rawWeight, 1.5);
+const unfortified = api.getBattleCandidateData({
+    candidates: [attackingPawns, candidate([api.createUnit(2, 'p', 'unfortified')], 2)]
+});
+assert.ok(towerData[1].probability > unfortified[1].probability, 'A Tower must improve its garrison defence');
+let previousAttackerOdds = towerData[0].probability;
+for (const level of [1, 2]) {
+    defendingTower.castleUpgradeLevel = level;
+    towerData = towerBattle();
+    close(towerData[1].towerDefenderBonus, 1.2 + level);
+    assert.ok(towerData[0].probability < previousAttackerOdds, 'Each Castle upgrade must improve defence');
+    previousAttackerOdds = towerData[0].probability;
+}
+defendingTower.castleUpgradeLevel = 0;
+towerGarrison.isStationary = false;
+towerData = towerBattle();
+close(towerData[1].rawWeight, 2);
+close(towerData[1].towerDefenderBonus, 1);
+towerGarrison.isStationary = true;
+towerGarrison.contents = [defendingTower];
+towerData = towerBattle();
+close(towerData[1].rawWeight, 1);
+close(towerData[1].towerDefenderBonus, 1);
+for (const type of ['q', 'k', 'b']) {
+    towerGarrison.contents = [defendingTower, api.createUnit(2, type, `defending-${type}`)];
+    towerData = towerBattle();
+    assert.ok(towerData[1].rawWeight > 0, 'A Tower with an elite garrison must retain strength');
+    close(towerData[1].towerDefenderBonus, 1.2);
+}
+towerGarrison.contents = [defendingTower, { ...api.createUnit(1, 'p', 'prisoner'), prisonerOf: 2 }];
+towerData = towerBattle();
+close(towerData[1].rawWeight, 1);
+close(towerData[1].towerDefenderBonus, 1);
 const freshPawn = unit('p', 'fresh');
 data = api.getBattleCandidateData({ candidates: [candidate([routedPawn, freshPawn]), enemy] });
 close(data[0].routedPenalty, 0.1);
@@ -131,8 +194,14 @@ api.queueRetreat(1, [unit('q')], [0, 0]);
 state.board = state.board.map(row => row.map(() => candidate([unit('p')], 2)));
 state.round = 4;
 api.processRetreatsAtRoundStart();
-assert.equal(state.deadPieces[0].length, 1, 'Blocked re-entry must still kill retreating units');
+assert.equal(state.deadPieces[0].length, 0, 'Blocked re-entry must not kill retreating units');
+assert.equal(state.retreating[0].length, 1, 'Blocked retreats stay queued until a square opens');
+assert.equal(state.retreating[0][0].reentryRound, 5);
+state.board = state.board.map(row => row.map(() => null));
+state.round = 5;
+api.processRetreatsAtRoundStart();
 assert.equal(state.retreating[0].length, 0);
+assert(state.board.flat().some(piece => piece?.contents[0].type === 'q'));
 reset();
 assert.equal(state.retreating[0].length, 0, 'New games must discard routed retreat queues');
 console.log('Battle and routed-retreat checks passed');

@@ -36,17 +36,21 @@ elements.set('temporary-objectives-list', element());
 elements.set('resource-purchases-p1', element());
 [
     'constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'board-utils', 'capital-rules',
-    'resource-purchases', 'movement-rules', 'planning-rules', 'retreat-rules', 'prisoner-rules', 'siege-rules',
-    'status-ui', 'province-food'
+    'resource-purchases', 'movement-rules', 'planning-rules', 'path-planning', 'retreat-rules', 'prisoner-rules', 'siege-rules',
+    'battle-rules', 'status-ui', 'battle-ui', 'province-food'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.renderRetreatTable = () => {};
+context.renderBattleCandidates = () => {};
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, createUnit, refreshResourceTotals, getUnitResourceStore,
-       purchaseResourceAction, useLuckyCard, canUseLuckyCards, isPlayerImmobilized,
+       purchaseResourceAction, useLuckyCard, useBattleLuckyCard, canUseLuckyCards, isPlayerImmobilized,
        canMoveWholePiece, canMoveHeldUnit, getValidMovesForPiece, queueHeldGroupPlan,
        getForceMarchTargets, markForceMarchPlan,
-       getReadySiegeAssault, isValidSallyOutPlan, registerSiegeStarts,
-       processRetreatsAtRoundStart, renderLuckyCards, LUCKY_CARD_TYPES, REBEL_PLAYER_ID })`, context);
+       getRebelPawnTargets, getPrisonerReleaseTargets, getRallyHomeTargets, getHarassTargets, getProvinceOwners,
+       getReadySiegeAssault, isValidSallyOutPlan, registerSiegeStarts, getBiome,
+       getBattleCandidateData, getBattleLuckyCardOptions,
+       processRetreatsAtRoundStart, renderLuckyCards, renderBattleLuckyCards, getLuckyCardTypes,
+       LUCKY_CARD_TYPES, REBEL_PLAYER_ID })`, context);
 const { state } = api;
 state.boardSize = 12;
 state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
@@ -70,7 +74,8 @@ retreatingQueen.resourceStockpile = { gold: 31, wood: 4 };
 state.retreating[1] = [{ player: 2, contents: [retreatingQueen], reentryRound: 100 }];
 api.refreshResourceTotals();
 
-const draws = [0, 0.4, 0.4, 0.2];
+const drawFor = type => (api.getLuckyCardTypes().indexOf(type) + 0.001) / api.getLuckyCardTypes().length;
+const draws = [drawFor('steal'), drawFor('immobilize'), drawFor('immobilize'), drawFor('burglar')];
 math.random = () => draws.shift();
 assert(api.purchaseResourceAction(1, 'lucky'));
 assert(api.purchaseResourceAction(1, 'lucky'));
@@ -216,6 +221,7 @@ assert.match(html, /Stop Sign/);
 assert.match(html, /Force March/);
 assert.match(html, /Good Harvest Season/);
 assert.match(html, /Sabotage Grain Storages/);
+assert.match(html, /Prisoner Release/);
 assert.match(html, /Refill all provinces/);
 assert.match(html, /title="General Taxes: Choose a resource type/);
 assert.match(html, /title="Resources Burglar: Choose another active player/);
@@ -304,9 +310,405 @@ state.round = 13;
 state.luckyCards[0].push({ id: 'force-odd', type: 'force-march' });
 assert.match(api.useLuckyCard(1, 'force-odd', marcher.id), /even-numbered round/);
 assert(state.luckyCards[0].some(card => card.id === 'force-odd'), 'An invalid use does not consume the card');
+assert(!api.getLuckyCardTypes().includes('intercept'), 'Hotseat never draws interception');
+state.multiplayer = true;
+state.activePlayers = [true, true, false, false];
+assert(!api.getLuckyCardTypes().includes('intercept'), 'Two-player games never draw interception');
+state.activePlayers = [true, true, true, false];
+assert(api.getLuckyCardTypes().includes('intercept'));
+assert(api.getLuckyCardTypes().includes('ambush-ward'));
+assert(api.getLuckyCardTypes().includes('highground-ward'));
+state.luckyCards[0].push({ id: 'intercept-test', type: 'intercept' });
+state.eliminated[1] = true;
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML,
+    /data-lucky-select="intercept-test"[^]*data-lucky-target="2"/);
+for (const target of [0, 1, 4, '2', null]) {
+    assert(api.useLuckyCard(1, 'intercept-test', target), 'Invalid interception target is rejected');
+}
+assert.equal(api.useLuckyCard(1, 'intercept-test', 2), null, 'Eliminated players remain eligible');
 state.reset();
 assert(state.luckyCards.every(hand => hand.length === 0));
 assert(state.immobilizedUntilRound.every(round => round === 0));
 assert(state.forceMarch.every(tokens => tokens.length === 0));
 assert.equal(state.nextLuckyCardId, 1);
+
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.phase = 'PLANNING';
+state.turnIndex = 0;
+state.round = 5;
+state.luckyCards[0].push({ id: 'release-prisoner', type: 'prisoner-release' });
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML, /No prisoners held by a hostile player/);
+assert.match(api.useLuckyCard(1, 'release-prisoner'), /no prisoners held by a hostile player/);
+assert(state.luckyCards[0].some(card => card.id === 'release-prisoner'),
+    'No eligible prisoner leaves the card unspent');
+
+const prisonerCaptor = piece(2, 'p', 1, 1);
+const boardPrisoner = api.createUnit(2, 'q', 'board-prisoner');
+boardPrisoner.originalPlayer = 1;
+boardPrisoner.prisonerOf = 2;
+prisonerCaptor.contents.push(boardPrisoner);
+const alliedCaptor = piece(3, 'p', 2, 2);
+const alliedPrisoner = api.createUnit(3, 'n', 'allied-prisoner');
+alliedPrisoner.originalPlayer = 1;
+alliedPrisoner.prisonerOf = 3;
+alliedCaptor.contents.push(alliedPrisoner);
+state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(2)).status = 'allied';
+const retreatingPrisoner = api.createUnit(2, 'k', 'retreating-prisoner');
+retreatingPrisoner.originalPlayer = 1;
+retreatingPrisoner.prisonerOf = 2;
+const enemyRetreat = {
+    player: 2, contents: [retreatingPrisoner], battleSquare: [4, 4], reentryRound: 100
+};
+state.retreating[1].push(enemyRetreat);
+assert.equal(api.getPrisonerReleaseTargets(1).length, 2,
+    'Hostile board and retreating prisoners qualify, but allied prisoners do not');
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML, /Release a random prisoner/);
+math.random = () => 0.75;
+assert.equal(api.useLuckyCard(1, 'release-prisoner'), null);
+assert.equal(state.retreating[1].includes(enemyRetreat), false,
+    'An emptied enemy retreating army is removed');
+assert.equal(state.retreating[0].length, 1);
+assert.equal(state.retreating[0][0].released, true);
+assert.equal(state.retreating[0][0].reentryRound, state.round + 3);
+assert.equal(state.retreating[0][0].contents[0].player, 1);
+assert.equal(state.retreating[0][0].contents[0].prisonerOf, undefined);
+assert.equal(prisonerCaptor.contents.includes(boardPrisoner), true);
+assert.equal(alliedCaptor.contents.includes(alliedPrisoner), true);
+
+state.luckyCards[0].push({ id: 'release-board-prisoner', type: 'prisoner-release' });
+const captorUnitId = prisonerCaptor.contents[0].id;
+state.plans[1].push({
+    pieceId: prisonerCaptor.id,
+    contents: [...prisonerCaptor.contents],
+    pieceType: prisonerCaptor.type
+});
+math.random = () => 0;
+assert.equal(api.useLuckyCard(1, 'release-board-prisoner'), null);
+assert.deepEqual(Array.from(prisonerCaptor.contents, unit => unit.id), [captorUnitId],
+    'The captor keeps its non-prisoner units');
+assert.equal(state.plans[1][0].contents.some(unit => unit.id === boardPrisoner.id), false,
+    'Plans are updated when the prisoner leaves the captor stack');
+assert.equal(state.retreating[0].length, 2);
+assert.equal(state.retreating[0][1].released, true);
+assert.equal(state.luckyCards[0].some(card => card.id === 'release-board-prisoner'), false);
+assert.match(actions.at(-1), /used Prisoner Release/);
+const lonePrisoner = api.createUnit(2, 'b', 'lone-prisoner');
+lonePrisoner.originalPlayer = 1;
+lonePrisoner.prisonerOf = 2;
+state.board[3][3] = {
+    id: 'lone-prisoner-stack', player: 2, type: 'b', contents: [lonePrisoner]
+};
+state.luckyCards[0].push({ id: 'release-lone-prisoner', type: 'prisoner-release' });
+math.random = () => 0;
+assert.equal(api.useLuckyCard(1, 'release-lone-prisoner'), null);
+assert.equal(state.board[3][3], null, 'A captor stack is removed when its sole prisoner is released');
+state.reset();
+
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+const upgradeCastle = piece(1, 'r', 0, 0, 10);
+const upgradeTower = upgradeCastle.contents[0];
+const upgradeUnit = api.createUnit(1, 'p', 'upgrade-unit');
+upgradeCastle.contents.push(upgradeUnit);
+const outsideUnit = piece(1, 'n', 1, 1).contents[0];
+const rival = piece(2, 'r', 0, 4);
+const prisoner = api.createUnit(1, 'q', 'upgrade-prisoner');
+prisoner.prisonerOf = 1;
+prisoner.originalPlayer = 2;
+upgradeCastle.contents.push(prisoner);
+state.capitalTowerIds[0] = upgradeTower.id;
+api.refreshResourceTotals();
+assert(api.getLuckyCardTypes().includes('free-upgrade'));
+math.random = () => (api.getLuckyCardTypes().indexOf('free-upgrade') + 0.001) /
+    api.getLuckyCardTypes().length;
+assert(api.purchaseResourceAction(1, 'lucky'));
+const freeCard = state.luckyCards[0][0];
+assert.equal(freeCard.type, 'free-upgrade', 'The card can be drawn in hotseat');
+api.renderLuckyCards(1, true);
+const upgradeHtml = panel.querySelector('.lucky-card-options').innerHTML;
+assert.match(upgradeHtml, /Free Upgrade/);
+assert.match(upgradeHtml, /data-lucky-target="castle:unit-1-0-0"/);
+assert.match(upgradeHtml, /data-lucky-target="armour:upgrade-unit"/);
+assert.doesNotMatch(upgradeHtml, /data-lucky-target="armour:upgrade-prisoner"/);
+assert.doesNotMatch(upgradeHtml, /data-lucky-target="armour:unit-1-1-1"/);
+assert.doesNotMatch(upgradeHtml, /data-lucky-target="castle:unit-2-0-4"/);
+for (const key of Object.keys(upgradeTower.resourceStockpile)) upgradeTower.resourceStockpile[key] = 0;
+api.refreshResourceTotals();
+const beforeUpgrade = { ...state.resources[0] };
+for (const target of [null, 'resource:0:0', `castle:${rival.contents[0].id}`,
+    `armour:${outsideUnit.id}`, `armour:${prisoner.id}`, 'armour:missing']) {
+    assert(api.useLuckyCard(1, freeCard.id, target), `Invalid upgrade target ${target} is rejected`);
+    assert(state.luckyCards[0].some(card => card.id === freeCard.id));
+}
+state.phase = 'RESOLVING';
+assert(api.useLuckyCard(1, freeCard.id, 'armour:upgrade-unit'));
+state.phase = 'PLANNING';
+state.multiplayer = true;
+state.committed[0] = true;
+assert(api.useLuckyCard(1, freeCard.id, 'armour:upgrade-unit'));
+state.committed[0] = false;
+assert.equal(api.useLuckyCard(1, freeCard.id, 'armour:upgrade-unit'), null);
+assert.equal(upgradeUnit.armour, 1);
+assert.deepEqual({ ...state.resources[0] }, beforeUpgrade, 'The upgrade spends no resources');
+assert(api.useLuckyCard(1, freeCard.id, 'armour:upgrade-unit'), 'The card is single-use');
+state.luckyCards[0].push({ id: 'free-castle-1', type: 'free-upgrade' },
+    { id: 'free-castle-2', type: 'free-upgrade' }, { id: 'free-invalid', type: 'free-upgrade' });
+state.sieges = [{ towerSquare: [0, 0], towerTimer: 6, attackers: [{ timer: 3 }] }];
+assert(api.useLuckyCard(1, 'free-invalid', 'armour:upgrade-unit'), 'Armour cannot exceed the paid upgrade');
+piece(2, 'r', 2, 2);
+assert(api.useLuckyCard(1, 'free-castle-1', `castle:${upgradeTower.id}`),
+    'Castles in contested provinces cannot be upgraded');
+state.board[2][2] = null;
+assert.equal(api.useLuckyCard(1, 'free-castle-1', `castle:${upgradeTower.id}`), null);
+assert.equal(upgradeTower.castleUpgradeLevel, 1);
+assert.equal(state.sieges[0].towerTimer, 8);
+assert.equal(state.sieges[0].attackers[0].timer, 4);
+assert.deepEqual(Array.from(state.builderProgress[0].castles), [upgradeTower.id]);
+assert.equal(api.useLuckyCard(1, 'free-castle-2', `castle:${upgradeTower.id}`), null);
+assert.equal(upgradeTower.castleUpgradeLevel, 2);
+assert.equal(state.sieges[0].towerTimer, 12);
+assert.equal(state.sieges[0].attackers[0].timer, 6);
+assert.equal(state.builderProgress[0].castles.length, 1);
+assert(api.useLuckyCard(1, 'free-invalid', `castle:${upgradeTower.id}`), 'Maximum Castle level is enforced');
+assert.deepEqual({ ...state.resources[0] }, beforeUpgrade);
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML, /No eligible Castle or armour upgrades/);
+assert.match(actions.at(-1), /used Free Upgrade/);
+state.reset();
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+piece(1, 'r', 0, 0);
+piece(2, 'r', 0, 4);
+state.provinceFood[1] = 4;
+state.provinceFoodOwners[1] = 2;
+state.biomes[2][2] = 'mountain';
+state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'allied';
+state.luckyCards[0].push({ id: 'rebel-pawn-test', type: 'rebel-pawn' });
+const rebelTargets = api.getRebelPawnTargets(1);
+assert(rebelTargets.some(target => target.id === '6:6'),
+    'Empty squares in unowned provinces are eligible');
+assert(!rebelTargets.some(target => target.id === '0:0' || target.id === '0:4'),
+    'Castle squares are excluded');
+assert(!rebelTargets.some(target => target.id === '2:2'), 'Mountain squares are excluded');
+api.renderLuckyCards(1, true);
+const rebelCardHtml = elements.get('lucky-cards-p1').querySelector('.lucky-card-options').innerHTML;
+assert.match(rebelCardHtml, /data-lucky-target="6:6"/);
+assert.doesNotMatch(rebelCardHtml, /data-lucky-target="0:0"/);
+assert.doesNotMatch(rebelCardHtml, /data-lucky-target="0:4"/);
+assert.doesNotMatch(rebelCardHtml, /data-lucky-target="2:2"/);
+for (const target of ['0:0', '0:4', '2:2', '12:0', '-1:1', 1, null]) {
+    assert(api.useLuckyCard(1, 'rebel-pawn-test', target), `Invalid Rebel Pawn target ${target} is rejected`);
+}
+assert(state.luckyCards[0].some(card => card.id === 'rebel-pawn-test'));
+const staleOccupant = piece(3, 'p', 6, 6);
+assert(api.useLuckyCard(1, 'rebel-pawn-test', '6:6'), 'A newly occupied square is rejected');
+assert(state.luckyCards[0].some(card => card.id === 'rebel-pawn-test'));
+state.board[6][6] = null;
+assert.equal(api.useLuckyCard(1, 'rebel-pawn-test', '6:6'), null);
+const spawnedRebel = state.board[6][6];
+assert.equal(spawnedRebel.player, api.REBEL_PLAYER_ID);
+assert.equal(spawnedRebel.type, 'p');
+assert.equal(spawnedRebel.contents[0].name, 'Rebel Pawn');
+assert.equal(state.luckyCards[0].some(card => card.id === 'rebel-pawn-test'), false);
+assert.equal(api.getProvinceOwners(state.board)[10], null, 'Spawning does not change province ownership');
+assert.equal(state.provinceFood[1], 4, 'Spawning does not change the food meter');
+assert.match(actions.at(-1), /used Rebel Pawn.*Province 11/);
+assert.equal(staleOccupant.player, 3);
+state.reset();
+
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.phase = 'PLANNING';
+state.turnIndex = 0;
+state.round = 5;
+const ralliedUnit = api.createUnit(1, 'n', 'rallied-unit');
+const normalRetreatUnit = api.createUnit(1, 'b', 'normal-retreat-unit');
+const ralliedArmy = {
+    id: 'rallied-army', player: 1, contents: [ralliedUnit], battleSquare: [5, 5], reentryRound: 8
+};
+const normalRetreat = {
+    id: 'normal-retreat', player: 1, contents: [normalRetreatUnit], battleSquare: [6, 6], reentryRound: 6
+};
+state.retreating[0] = [ralliedArmy, normalRetreat];
+state.retreating[1] = [{
+    id: 'enemy-retreat', player: 2, contents: [api.createUnit(2, 'p', 'enemy-retreat-unit')],
+    battleSquare: [4, 4], reentryRound: 8
+}];
+state.luckyCards[0].push({ id: 'rally-home-test', type: 'rally-home' });
+assert.deepEqual(Array.from(api.getRallyHomeTargets(1), ({ entry }) => entry.id),
+    ['rallied-army', 'normal-retreat']);
+assert.equal(api.getRallyHomeTargets(2)[0].entry.id, 'enemy-retreat');
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML,
+    /data-lucky-target="rallied-army"/);
+assert.doesNotMatch(panel.querySelector('.lucky-card-options').innerHTML,
+    /data-lucky-target="enemy-retreat"/);
+assert(api.useLuckyCard(1, 'rally-home-test', 'enemy-retreat'),
+    'The card cannot target another player’s retreat');
+assert.equal(api.useLuckyCard(1, 'rally-home-test', 'rallied-army'), null);
+assert.equal(ralliedArmy.reentryRound, 5, 'Rally Home sets the selected timer to zero');
+assert.equal(normalRetreat.reentryRound, 6, 'The unselected timer is unchanged');
+assert.equal(api.getRallyHomeTargets(1).length, 2, 'The army remains off-board until resolution');
+
+state.board = state.board.map(row => row.map(() => ({ id: 'blocker', player: 2, type: 'r', contents: [] })));
+state.round = 6;
+api.processRetreatsAtRoundStart();
+assert.deepEqual(Array.from(state.retreating[0], entry => entry.id),
+    ['rallied-army', 'normal-retreat'], 'Blocked routed armies wait for an open square');
+assert.equal(ralliedArmy.reentryRound, 7);
+assert.equal(normalRetreat.reentryRound, 7);
+assert.equal(state.deadPieces[0].some(unit => unit.id === ralliedUnit.id || unit.id === normalRetreatUnit.id),
+    false, 'Blocked retreats are not lost');
+state.board = state.board.map(row => row.map(() => null));
+state.round = 7;
+api.processRetreatsAtRoundStart();
+assert.equal(state.retreating[0].length, 0);
+assert(state.board.flat().some(piece => piece?.contents.some(unit => unit.id === ralliedUnit.id)));
+assert(state.board.flat().some(piece => piece?.contents.some(unit => unit.id === normalRetreatUnit.id)));
+
+state.reset();
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.phase = 'PLANNING';
+state.turnIndex = 0;
+state.round = 5;
+state.fogSight = 'large';
+state.activePlayers = [true, true, true, true];
+assert(api.getLuckyCardTypes().includes('harass'), 'Harrass is included in the random card pool');
+state.board[4][4] = piece(1, 'k', 4, 4);
+const singleTarget = piece(2, 'b', 5, 6);
+const harassStack = piece(2, 'q', 6, 6);
+const harassQueen = harassStack.contents[0];
+const harassPawn = api.createUnit(2, 'p', 'harass-pawn');
+const harassTower = api.createUnit(2, 'r', 'harass-tower');
+const harassPrisoner = api.createUnit(2, 'b', 'harass-prisoner');
+harassPrisoner.prisonerOf = 2;
+harassPrisoner.originalPlayer = 4;
+harassStack.contents.push(harassPawn, harassTower, harassPrisoner);
+harassStack.type = 'r';
+const alliedTarget = piece(3, 'n', 6, 5);
+state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(2)).status = 'allied';
+const concealedTarget = piece(4, 'p', 5, 4);
+state.biomes[5][4] = 'forest';
+const unseenTarget = piece(4, 'p', 11, 11);
+state.luckyCards[0].push({ id: 'harass-test', type: 'harass' });
+assert.deepEqual(Array.from(api.getHarassTargets(1), ({ piece: target }) => target.id),
+    [singleTarget.id, harassStack.id],
+    'Only visible hostile active-player pieces with eligible units can be targeted');
+api.renderLuckyCards(1, true);
+const harassHtml = panel.querySelector('.lucky-card-options').innerHTML;
+assert.match(harassHtml, /Harrass one random unit/);
+assert.match(harassHtml, new RegExp(`data-lucky-target="${harassStack.id}"`));
+assert.doesNotMatch(harassHtml, new RegExp(`data-lucky-target="${alliedTarget.id}"`));
+assert.doesNotMatch(harassHtml, new RegExp(`data-lucky-target="${concealedTarget.id}"`));
+assert.doesNotMatch(harassHtml, new RegExp(`data-lucky-target="${unseenTarget.id}"`));
+state.plans[1] = [{ isUnmerge: true, pieceId: harassStack.id, unitIds: [harassPawn.id] }];
+state.movementPaths[1] = [{ pieceId: harassStack.id, unitIds: [harassPawn.id], steps: [] }];
+math.random = () => 0.999999;
+assert.equal(api.useLuckyCard(1, 'harass-test', alliedTarget.id),
+    'Choose a visible piece belonging to a hostile, active player with an eligible unit.');
+assert(state.luckyCards[0].some(card => card.id === 'harass-test'), 'An invalid target does not consume the card');
+assert.equal(api.useLuckyCard(1, 'harass-test', harassStack.id), null);
+assert.equal(state.luckyCards[0].some(card => card.id === 'harass-test'), false);
+assert.deepEqual(Array.from(harassStack.contents, unit => unit.id),
+    [harassQueen.id, harassTower.id, harassPrisoner.id],
+    'Only the randomly selected eligible troop leaves the stack');
+assert.equal(harassStack.type, 'r', 'The Tower remains the stack type');
+assert.equal(state.retreating[1].length, 1);
+assert.equal(state.retreating[1][0].contents[0].id, harassPawn.id);
+assert.equal(state.retreating[1][0].reentryRound, 8);
+assert.equal(state.retreating[1][0].contents[0].routedStacks, 1);
+assert.equal(state.retreating[1][0].contents[0].routedUntilRound, 14);
+assert.equal(state.plans[1].length, 0, 'An order that selected the routed unit is cancelled');
+assert.equal(state.movementPaths[1].length, 0, 'Routes for a changed stack are cancelled');
+assert.match(actions.at(-1), /used Harrass against Player 2/);
+state.luckyCards[0].push({ id: 'harass-single-test', type: 'harass' });
+math.random = () => 0;
+assert.equal(api.useLuckyCard(1, 'harass-single-test', singleTarget.id), null);
+assert.equal(state.board[5][6], null, 'Routing a standalone one-unit piece removes its board piece');
+assert.equal(state.retreating[1].length, 2);
+
+state.reset();
+state.boardSize = 12;
+state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
+state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
+state.phase = 'PLANNING';
+state.turnIndex = 0;
+state.round = 5;
+state.fogSight = 'large';
+state.activePlayers = [true, true, false, false];
+state.board[4][4] = piece(1, 'r', 4, 4);
+const siegeAttacker = piece(2, 'n', 6, 6);
+const siegePawn = api.createUnit(2, 'p', 'siege-harass-pawn');
+siegeAttacker.contents.push(siegePawn);
+state.sieges = [{
+    id: 'rout-siege', towerSquare: [4, 4], towerTimer: 6,
+    attackers: [{ pieceId: siegeAttacker.id, player: 2, sourceSquare: [6, 6], timer: 3 }]
+}];
+state.luckyCards[0].push({ id: 'harass-siege-test', type: 'harass' });
+math.random = () => 0.999999;
+assert.equal(api.useLuckyCard(1, 'harass-siege-test', siegeAttacker.id), null);
+assert.equal(state.retreating[1][0].contents[0].id, siegePawn.id);
+assert.equal(state.board[6][6].id, siegeAttacker.id, 'The rest of a standalone piece remains on the board');
+assert.equal(state.sieges.length, 0, 'Routing a siege catapult ends its siege');
+
+elements.set('battle-lucky-cards', element());
+state.phase = 'RESOLVING';
+state.multiplayer = false;
+state.biomes[2][2] = 'forest';
+const terrainAttacker = {
+    player: 1, pieceId: 'terrain-attacker', pieceType: 'p', to: [2, 2],
+    contents: [api.createUnit(1, 'p', 'terrain-attacker-unit')], terrainBonus: 0
+};
+const forestDefender = {
+    player: 2, pieceId: 'forest-defender', pieceType: 'p', to: [2, 2], isStationary: true,
+    contents: [api.createUnit(2, 'p', 'forest-defender-unit')], terrainBonus: 0.25
+};
+const forestBattle = { type: 'TARGET', targetSquare: [2, 2], candidates: [terrainAttacker, forestDefender] };
+state.pendingBattle = { id: 'forest-battle', group: forestBattle, started: false };
+state.luckyCards[0].push({ id: 'ambush-test', type: 'ambush-ward' });
+assert.equal(api.getBattleCandidateData(forestBattle)[1].rawWeight, 1.25);
+assert.deepEqual(Array.from(api.getBattleLuckyCardOptions(forestBattle), option =>
+    [option.player, option.cardType]), [[1, 'ambush-ward']]);
+api.renderBattleLuckyCards(forestBattle, 'forest-battle');
+assert.match(elements.get('battle-lucky-cards').innerHTML,
+    /data-battle-card="ambush-test".*Player 1: Use Ambush Ward/);
+assert.equal(api.useBattleLuckyCard(1, 'ambush-test', 'wrong-battle'),
+    'That battle is no longer waiting for a Lucky Card.');
+assert.equal(api.useBattleLuckyCard(1, 'ambush-test', 'forest-battle'), null);
+assert.equal(forestDefender.terrainBonus, 0, 'Ambush Ward cancels the forest strength bonus');
+assert.equal(api.getBattleCandidateData(forestBattle)[1].rawWeight, 1);
+assert.equal(api.getBiome(2, 2), 'forest', 'Ambush Ward leaves forest concealment terrain unchanged');
+assert(!state.luckyCards[0].some(card => card.id === 'ambush-test'));
+assert.equal(elements.get('battle-lucky-cards').innerHTML, '', 'Used cards disappear from the battle controls');
+
+state.biomes[2][2] = 'hill';
+state.diplomacy.find(pair => pair.players.includes(1) && pair.players.includes(3)).status = 'allied';
+const hillDefender = {
+    ...forestDefender, terrainBonus: 0.25, members: [{ player: 2 }, { player: 4 }],
+    contents: [
+        api.createUnit(2, 'p', 'hill-defender-p2'),
+        api.createUnit(4, 'p', 'hill-defender-p4')
+    ]
+};
+const hillBattle = { ...forestBattle, candidates: [terrainAttacker, hillDefender] };
+state.pendingBattle = { id: 'hill-battle', group: hillBattle, started: false };
+state.luckyCards[0].push({ id: 'highground-test', type: 'highground-ward' });
+assert.equal(api.useBattleLuckyCard(1, 'highground-test', 'hill-battle'), null);
+assert.equal(hillDefender.terrainBonus, 0, 'High Ground Ward cancels the hill strength bonus');
+state.pendingBattle.started = true;
+state.luckyCards[0].push({ id: 'late-highground', type: 'highground-ward' });
+assert.match(api.useBattleLuckyCard(1, 'late-highground', 'hill-battle'), /no longer waiting/);
+assert(state.luckyCards[0].some(card => card.id === 'late-highground'),
+    'A card cannot be spent after the battle roll starts');
+
+state.reset();
 console.log('Lucky Card purchases, effects, duration, restrictions, and hand UI checks passed.');

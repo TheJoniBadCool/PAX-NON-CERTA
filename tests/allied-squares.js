@@ -32,6 +32,8 @@ const getElement = id => {
 };
 getElement('board').parentElement = element();
 const logs = [];
+const alliedBattles = [];
+const collisionGroups = [];
 let battleCount = 0;
 const randomMath = Object.create(Math);
 randomMath.random = () => 0.99;
@@ -57,6 +59,16 @@ const context = vm.createContext({
     'province-food', 'allied-resolution', 'path-planning', 'game']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.captureLog = text => logs.push(text);
+context.captureAlliedBattle = sides => alliedBattles.push(copy(sides));
+context.captureCollisionGroup = group => collisionGroups.push(copy({
+    type: group.type, candidates: group.candidates.map(candidate => ({
+        pieceId: candidate.pieceId, player: candidate.player,
+        units: getPieceContentsFromTest(candidate)
+    }))
+}));
+function getPieceContentsFromTest(candidate) {
+    return (candidate.contents || []).map(unit => unit.id);
+}
 vm.runInContext(`
     const actualRenderBoard = renderBoard;
     renderBoard = () => {};
@@ -67,6 +79,19 @@ vm.runInContext(`
     wait = async () => {};
     setBattleTarget = () => {};
     clearBattleTarget = () => {};
+    const originalFightAlliedSides = fightAlliedSides;
+    fightAlliedSides = (sides, square) => {
+        captureAlliedBattle(sides.map(side => side.map(army => ({
+            player: army.player, pieceId: army.pieceId, isSallyDefender: !!army.isSallyDefender,
+            units: getPieceContents(army).map(unit => unit.id)
+        }))));
+        return originalFightAlliedSides(sides, square);
+    };
+    const originalProcessCollisionGroup = processCollisionGroup;
+    processCollisionGroup = group => {
+        captureCollisionGroup(group);
+        return originalProcessCollisionGroup(group);
+    };
 `, context);
 const api = vm.runInContext(`({
     state: gameState, getSquarePieces, getPiecesAt, getPieceAt, getPieceByIdAt,
@@ -77,6 +102,7 @@ const api = vm.runInContext(`({
     chooseAlliedSpoils, renderAlliedSpoils, resolveAlliedSally, validatePrisonerPlans, managePrisoner, resolvePrisonerPlans,
     updateObjectiveScores, getDefenderTerrainBonus, snapshotHillOccupants, updateHillHeld,
     beginCaptureChoices, decideCapture, getReadySiegeAssault, syncSieges, canUnitsTarget,
+    joinAlliedSiegeAssaults,
     reconcileProvinceFood, refreshResourceTotals, showPieceTooltip
 })`, context);
 const state = api.state;
@@ -102,6 +128,8 @@ function reset() {
     state.board = Array.from({ length: 12 }, () => Array(12).fill(null));
     state.biomes = Array.from({ length: 12 }, () => Array(12).fill('plains'));
     logs.length = 0;
+    alliedBattles.length = 0;
+    collisionGroups.length = 0;
     battleCount = 0;
     getElement('btn-start-battle').onclick = null;
     getElement('btn-proceed-battle').onclick = null;
@@ -144,6 +172,27 @@ function candidate(army, square, origins = null) {
         from: square, to: square, contents: army.contents, isStationary: true,
         origins: origins || [{ square, ids: army.contents.map(unit => unit.id) }]
     };
+}
+
+async function resolveTargetCollision(arrivalPlayers, stationaryPlayers = [], rolls = [0, 0.99], explicitMerge = false) {
+    reset();
+    const target = [4, 4];
+    const sources = [[3, 4], [4, 3], [5, 4], [4, 5]];
+    const stationary = stationaryPlayers.map(player => piece(player));
+    if (stationary.length) api.setPiecesAt(...target, stationary);
+    const arrivals = arrivalPlayers.map((player, index) => {
+        const army = piece(player);
+        const from = sources[index];
+        state.board[from[0]][from[1]] = army;
+        const extra = explicitMerge && player === 1 && index === 0
+            ? { mergeAccepted: true, mergeWithPieceId: state.board[target[0]][target[1]]?.id }
+            : {};
+        order(army, from, target, extra);
+        return army;
+    });
+    randomMath.random = () => rolls.length ? rolls.shift() : 0.99;
+    await drive(api.resolveAllMoves());
+    return { arrivals, stationary, target, sources, targetGroup: collisionGroups.find(group => group.type === 'TARGET') };
 }
 
 async function run() {
@@ -315,6 +364,53 @@ async function run() {
     assert.equal(battleCount, 0);
     assert.equal(api.getPiecesAt(4, 4).length, 2);
     assert.equal(api.getPieceAt(4, 4, 1).contents.length, 2, 'Same-owner arrivals merge without merging allies');
+
+    let collision = await resolveTargetCollision([1, 1, 2]);
+    assert.equal(battleCount, 1, 'Two friendly arrivals and an enemy resolve in one battle');
+    assert.equal(collision.targetGroup.candidates.length, 3);
+    assert.equal(new Set(collision.targetGroup.candidates.map(item => item.pieceId)).size, 3,
+        'Each moving candidate enters the target group exactly once');
+    let mergedWinner = api.getPieceAt(...collision.target, 1);
+    assert(mergedWinner, 'The merged friendly candidate can win the battle');
+    assert.deepEqual(copy(mergedWinner.contents.map(unit => unit.id).sort()),
+        collision.arrivals.filter(army => army.player === 1).flatMap(army => army.contents.map(unit => unit.id)).sort(),
+        'The winning friendly candidate retains every merged unit');
+    assert.equal(api.getPiecesAt(...collision.target).length, 1);
+
+    collision = await resolveTargetCollision([1, 1, 2, 2], [], [0.999999]);
+    assert.equal(battleCount, 1, 'Two friendly and two enemy arrivals resolve together');
+    assert.equal(collision.targetGroup.candidates.length, 4);
+    assert.deepEqual(new Set(collision.targetGroup.candidates.map(item => item.pieceId)),
+        new Set(collision.arrivals.map(army => army.id)),
+        'Both enemy movers and both friendly movers are included exactly once');
+    const enemyWinner = api.getPieceAt(...collision.target, 2);
+    assert(enemyWinner, 'The enemy candidate can win against a friendly merge');
+    assert.equal(api.getPieceAt(...collision.sources[0], 1), null);
+    assert.equal(api.getPieceAt(...collision.sources[1], 1), null,
+        'Friendly sources are cleared when the enemy wins');
+
+    collision = await resolveTargetCollision([1], [2], [0]);
+    assert.equal(battleCount, 1, 'A mover attacks a stationary enemy at its destination');
+    assert.equal(collision.targetGroup.candidates.length, 2);
+
+    collision = await resolveTargetCollision([1, 1], [2], [0]);
+    assert.equal(battleCount, 1, 'An automatic friendly merge fights a stationary enemy');
+    mergedWinner = api.getPieceAt(...collision.target, 1);
+    assert(mergedWinner);
+    assert.equal(mergedWinner.contents.length, 2);
+
+    collision = await resolveTargetCollision([1, 2], [1], [0], true);
+    assert.equal(battleCount, 1, 'An explicit friendly merge joins an enemy mover in one battle');
+    assert.equal(collision.targetGroup.candidates.length, 3);
+    mergedWinner = api.getPieceAt(...collision.target, 1);
+    assert(mergedWinner);
+    assert.equal(mergedWinner.contents.length, 2,
+        'The explicit friendly merge combines the stationary and arriving stacks');
+
+    collision = await resolveTargetCollision([1, 1], [], []);
+    assert.equal(battleCount, 0, 'A same-player merge without enemies does not start a battle');
+    assert.equal(api.getPiecesAt(...collision.target).length, 1);
+    assert.equal(api.getPiecesAt(...collision.target)[0].contents.length, 2);
 
     reset();
     ally(1, 2);
@@ -505,11 +601,158 @@ async function run() {
     getElement('allied-spoils-options').children.find(button => button.innerText === 'Choose Blue').handlers.click();
     assert.equal((await hotseatVote).owner, 2, 'Hotseat prompts each ally separately and accepts unanimity');
 
+    for (const joinThisRound of [false, true]) {
+        reset();
+        ally(1, 2);
+        state.round = 2;
+        const leader = piece(1, ['p', 'n']);
+        const helper = piece(2, ['p', 'n']);
+        const castle = piece(3, ['r', 'n']);
+        api.setPiecesAt(4, 3, [leader, helper]);
+        state.board[4][4] = castle;
+        state.sieges = [{
+            id: 'joint-siege', towerSquare: [4, 4], towerTimer: 6, startedRound: 1,
+            attackers: [
+                { pieceId: leader.id, player: 1, sourceSquare: [4, 3], timer: 0 },
+                ...(!joinThisRound ? [{ pieceId: helper.id, player: 2, sourceSquare: [4, 3], timer: 2 }] : [])
+            ]
+        }];
+        order(leader, [4, 3], [4, 4], { siegeAssault: true, siegeId: 'joint-siege' });
+        if (joinThisRound) order(helper, [4, 3], [4, 4]);
+        let firstBattleRoll = true;
+        randomMath.random = () => firstBattleRoll ? (firstBattleRoll = false, 0) : 0.99;
+        await drive(api.resolveAllMoves());
+        assert.equal(alliedBattles.length, 1);
+        assert.deepEqual(alliedBattles[0][0].map(army => army.player).sort(), [1, 2],
+            'An allied besieger joins the assault even with an unready or newly started timer');
+        assert.equal(api.getPieceAt(4, 4, 1).type, 'r');
+        assert.equal(api.getPieceAt(4, 3, 2).player, 2,
+            'The non-owner returns to its siege square after the castle vote');
+    }
+
+    reset();
+    ally(1, 2);
+    const ready = piece(1, ['p']);
+    const withdrawing = piece(2, ['p']);
+    const stopped = piece(3, ['p']);
+    const hostile = piece(4, ['p']);
+    const exceptionTower = piece(4, ['r']);
+    ally(1, 3);
+    api.setPiecesAt(4, 3, [ready, withdrawing, stopped, hostile]);
+    state.board[4][4] = exceptionTower;
+    state.immobilizedUntilRound[2] = state.round;
+    state.sieges = [{
+        id: 'siege-exceptions', towerSquare: [4, 4], attackers: [ready, withdrawing, stopped, hostile].map(army => ({
+            pieceId: army.id, player: army.player, sourceSquare: [4, 3], timer: army === ready ? 0 : 2
+        }))
+    }];
+    const moves = [
+        { player: 1, pieceId: ready.id, siegeAssault: true, siegeId: 'siege-exceptions' },
+        { player: 2, pieceId: withdrawing.id, siegeCancel: true, siegeId: 'siege-exceptions' }
+    ];
+    api.joinAlliedSiegeAssaults(moves);
+    assert.equal(moves.length, 2, 'Leaving, immobilized and hostile besiegers do not automatically storm');
+
+    reset();
+    ally(1, 2);
+    const attackLeader = piece(1, ['p', 'n']);
+    const leavingAlly = piece(2, ['p', 'n']);
+    const leaveTower = piece(3, ['r', 'n']);
+    api.setPiecesAt(4, 3, [attackLeader, leavingAlly]);
+    state.board[4][4] = leaveTower;
+    state.sieges = [{
+        id: 'leave-storm', towerSquare: [4, 4], towerTimer: 6, startedRound: 0,
+        attackers: [attackLeader, leavingAlly].map((army, index) => ({
+            pieceId: army.id, player: army.player, sourceSquare: [4, 3], timer: index ? 2 : 0
+        }))
+    }];
+    order(attackLeader, [4, 3], [4, 4], { siegeAssault: true, siegeId: 'leave-storm' });
+    order(leavingAlly, [4, 3], [4, 3], { siegeCancel: true, siegeId: 'leave-storm' });
+    let leaveRoll = true;
+    randomMath.random = () => leaveRoll ? (leaveRoll = false, 0) : 0.99;
+    await drive(api.resolveAllMoves());
+    const leaveAssault = collisionGroups.find(group => group.type === 'TARGET' &&
+        group.candidates.some(army => army.pieceId === attackLeader.id));
+    assert(leaveAssault && !leaveAssault.candidates.some(army => army.pieceId === leavingAlly.id));
+    assert.equal(api.getPieceAt(4, 3, 2).id, leavingAlly.id, 'Leave Siege remains effective');
+
+    reset();
+    ally(1, 2);
+    const soloAttacker = piece(1, ['p', 'n']);
+    const bystander = piece(2, ['p', 'n']);
+    const soloTower = piece(3, ['r', 'n']);
+    api.setPiecesAt(4, 3, [soloAttacker, bystander]);
+    state.board[4][4] = soloTower;
+    state.sieges = [{
+        id: 'solo-siege', towerSquare: [4, 4], towerTimer: 6, startedRound: 0,
+        attackers: [{ pieceId: soloAttacker.id, player: 1, sourceSquare: [4, 3], timer: 0 }]
+    }];
+    order(soloAttacker, [4, 3], [4, 4], { siegeAssault: true, siegeId: 'solo-siege' });
+    let soloRoll = true;
+    randomMath.random = () => soloRoll ? (soloRoll = false, 0) : 0.99;
+    await drive(api.resolveAllMoves());
+    const soloAssault = collisionGroups.find(group => group.type === 'TARGET' &&
+        group.candidates.some(army => army.pieceId === soloAttacker.id));
+    assert(soloAssault && !soloAssault.candidates.some(army => army.pieceId === bystander.id),
+        'An ally sharing the square does not join unless it is besieging');
+    assert.equal(api.getPieceAt(4, 3, 2).id, bystander.id);
+
+    reset();
+    ally(1, 2);
+    const sallyLeader = piece(1, ['p', 'n']);
+    const sallyHelper = piece(2, ['p', 'n']);
+    const sallyCastle = piece(3, ['r', 'n']);
+    api.setPiecesAt(4, 3, [sallyLeader, sallyHelper]);
+    state.board[4][4] = sallyCastle;
+    state.sieges = [{
+        id: 'sally-storm', towerSquare: [4, 4], towerTimer: 6, startedRound: 0,
+        attackers: [sallyLeader, sallyHelper].map((army, index) => ({
+            pieceId: army.id, player: army.player, sourceSquare: [4, 3], timer: index ? 2 : 0
+        }))
+    }];
+    order(sallyLeader, [4, 3], [4, 4], { siegeAssault: true, siegeId: 'sally-storm' });
+    order(sallyCastle, [4, 4], [4, 4], { sallyOut: true, siegeId: 'sally-storm' });
+    let sallyWinnerRoll = true;
+    randomMath.random = () => sallyWinnerRoll ? (sallyWinnerRoll = false, 0) : 0.99;
+    await drive(api.resolveAllMoves());
+    assert.equal(alliedBattles.length, 2, 'A simultaneous sally resolves before the assault');
+    assert(alliedBattles[0].flat().some(army => army.isSallyDefender));
+    assert(!alliedBattles[1].flat().some(army => army.isSallyDefender));
+    assert.deepEqual(alliedBattles[1][0].map(army => army.player).sort(), [1, 2],
+        'Both surviving besiegers proceed to the assault without duplicating their units');
+    assert.equal(new Set(alliedBattles[1].flat().flatMap(army => army.units)).size,
+        alliedBattles[1].flat().flatMap(army => army.units).length);
+
+    reset();
+    ally(1, 2);
+    const woundedLeader = piece(1, ['p', 'n']);
+    const survivingHelper = piece(2, ['p', 'n']);
+    const guardedCastle = piece(3, ['r', 'n']);
+    api.setPiecesAt(4, 3, [woundedLeader, survivingHelper]);
+    state.board[4][4] = guardedCastle;
+    state.sieges = [{
+        id: 'sally-wounded', towerSquare: [4, 4], towerTimer: 6, startedRound: 0,
+        attackers: [woundedLeader, survivingHelper].map((army, index) => ({
+            pieceId: army.id, player: army.player, sourceSquare: [4, 3], timer: index ? 2 : 0
+        }))
+    }];
+    order(woundedLeader, [4, 3], [4, 4], { siegeAssault: true, siegeId: 'sally-wounded' });
+    order(guardedCastle, [4, 4], [4, 4], { sallyOut: true, siegeId: 'sally-wounded' });
+    const sallyCasualtyRolls = [0, 0, 0.99, 0.99, 0.99, 0.99];
+    randomMath.random = () => sallyCasualtyRolls.length ? sallyCasualtyRolls.shift() : 0.99;
+    await drive(api.resolveAllMoves());
+    const survivingAssault = collisionGroups.find(group => group.type === 'TARGET' &&
+        group.candidates.some(army => army.pieceId === survivingHelper.id));
+    assert(survivingAssault, 'A surviving ally can storm even if the original leader loses its Pawn');
+    assert(!survivingAssault.candidates.some(army => army.pieceId === woundedLeader.id),
+        'A stack that loses its Pawn in the sally does not assault');
+
     reset();
     ally(1, 2);
     const assaultA = piece(1, ['n']);
     const assaultB = piece(2, ['n']);
     const defender = piece(3, ['r', 'p']);
+    state.objectives[2] = [{ kind: 'defendor', points: 4, completed: true }];
     state.phase = 'RESOLVING';
     const originA = [{ square: [4, 3], ids: assaultA.contents.map(unit => unit.id) }];
     const originB = [{ square: [3, 3], ids: assaultB.contents.map(unit => unit.id) }];
@@ -528,6 +771,7 @@ async function run() {
             pending.kind === 'castle' ? 1 : 2));
     });
     assert(castleVotes && prisonerVotes, 'Castle and prisoner control require separate agreements');
+    assert(state.objectives[2][0].castleLost, 'Joint castle capture fails the former owner’s Defendor');
     assert.equal(state.board[4][4].player, 1);
     assert.equal(state.board[4][4].type, 'r');
     assert.equal(api.getPieceAt(3, 3, 2).player, 2, 'Non-owner remains on its original siege square');

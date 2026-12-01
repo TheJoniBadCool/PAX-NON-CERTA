@@ -115,6 +115,7 @@ function decideCapture(player, captureId, unitId, fate) {
             prisonerOf: player,
             prisonerSinceRound: gameState.round
         };
+        if (typeof recordMissionCapture === 'function') recordMissionCapture(player, captive);
         addCapturedUnit(player, captive, pending.destination);
         logAction(`P${player} kept ${getUnitName(unit)} as a prisoner.`);
     }
@@ -196,6 +197,9 @@ function resolvePrisonerPlans() {
                 recordDeadPieces(gameState, [unit]);
             } else {
                 const restored = restorePrisoner(unit);
+                if (typeof recordMissionPrisonerRelease === 'function') {
+                    recordMissionPrisonerRelease(index + 1, unit);
+                }
                 queueRetreat(restored.player, [restored], [r, c], true);
             }
             logAction(`${plan.prisonerAction === 'execute' ? '💀' : '🏳️'} <b>P${index + 1}</b> ${plan.prisonerAction === 'execute' ? 'executed' : 'released'} prisoner <b>${escapeHtml(getUnitName(unit))}</b> ${location}.`);

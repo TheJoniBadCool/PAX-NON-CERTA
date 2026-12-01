@@ -90,7 +90,7 @@ with no additional attacker or stationary defender.
 
 ### 1. Mixed friendly/enemy target collisions
 
-**Status:** In progress / must be completed before other collision changes.
+**Status:** Complete; validated by `tests/allied-squares.js`.
 
 Implement the golden rule for cases such as:
 
@@ -292,7 +292,7 @@ Validation scenarios:
 - Preserve unit `{ id, player, type, name }` records in every new board object.
 - Recalculate displayed stack type after every contents change.
 - Never create an empty stack.
-- Keep King-death objectives based on unit identity in board contents and retreat queues.
+- Keep royal-elimination missions based on unit identity in board contents and retreat queues.
 - Keep battle overlays dismissible and resolution able to continue.
 - Keep all player and gray rendering paths safe.
 - Update `FEATURES_AND_CORNER_CASES.md` when each feature is approved.

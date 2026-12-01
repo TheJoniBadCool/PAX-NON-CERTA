@@ -304,7 +304,7 @@ function generateProvinceResources(board, mode, random, balance = 'off', resourc
     return resources;
 }
 
-function positionProvinceResources(resources, biomes, random) {
+function positionProvinceResources(resources, biomes, random, generatedBoard = null) {
     const size = biomes.length;
     resources.forEach((resource, province) => {
         if (!resource) return;
@@ -315,7 +315,11 @@ function positionProvinceResources(resources, biomes, random) {
         const candidates = [];
         for (let row = minRow; row < maxRow; row++) {
             for (let column = minColumn; column < maxColumn; column++) {
-                if (biomes[row][column] !== 'mountain') candidates.push([row, column]);
+                const piece = generatedBoard?.[row][column];
+                if (biomes[row][column] !== 'mountain' &&
+                    !(piece?.player === REBEL_PLAYER_ID && isTowerPiece(piece))) {
+                    candidates.push([row, column]);
+                }
             }
         }
         if (!candidates.length) {
@@ -364,11 +368,21 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
         throw new Error('Invalid custom map.');
     }
     const biomes = customMap ? cloneSetupBoard(customMap.biomes) : generateBiomes(board, random);
-    return { board, biomes, resourceMode, resourceBalance, resourceCapitals,
-        provinceResources: customMap ? cloneSetupBoard(customMap.provinceResources)
-            : positionProvinceResources(
-                generateProvinceResources(board, resourceMode, random, resourceBalance, resourceCapitals),
-                biomes, random) };
+    const provinceResources = customMap ? cloneSetupBoard(customMap.provinceResources)
+        : positionProvinceResources(
+            generateProvinceResources(board, resourceMode, random, resourceBalance, resourceCapitals),
+            biomes, random, customBoard ? null : board);
+    if (!customBoard && !customMap) {
+        const roamers = board.flatMap((row, r) => row.flatMap((piece, c) =>
+            piece?.id.startsWith('rebel_roamer_') ? [{ piece, r, c }] : []));
+        roamers.forEach(({ piece, r, c }) => {
+            const resource = provinceResources[getProvinceIndex(r, c, boardSize)];
+            if (!resource) return;
+            board[r][c] = null;
+            board[resource.row][resource.column] = piece;
+        });
+    }
+    return { board, biomes, resourceMode, resourceBalance, resourceCapitals, provinceResources };
 }
 
 function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = null, customMap = null) {

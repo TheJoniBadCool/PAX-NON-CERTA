@@ -76,7 +76,8 @@ function fightAlliedSides(sides, square) {
         type: 'TARGET', targetSquare: square, squareNotations: [coordsToNotation(...square)],
         candidates: sides.map(makeAlliedBattleCandidate)
     };
-    const data = getBattleCandidateData(group);
+    const battleId = openBattleLuckyCardWindow(group);
+    let data = getBattleCandidateData(group);
     const captureOnly = data.filter(entry => entry.combatContents.length).length === 1;
     return new Promise(resolve => {
         clashOverlay.classList.remove('hidden');
@@ -89,7 +90,10 @@ function fightAlliedSides(sides, square) {
         btnProceedBattle.classList.add('hidden');
         btnStartBattle.onclick = () => {
             btnStartBattle.onclick = null;
+            if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
+            renderBattleLuckyCards(null, null, []);
             btnStartBattle.classList.add('hidden');
+            data = getBattleCandidateData(group);
             const roll = captureOnly ? 0 : Math.random();
             const winner = data[0].probability > roll ? 0 : 1;
             const results = new Map();
@@ -97,7 +101,7 @@ function fightAlliedSides(sides, square) {
             data.forEach((entry, index) => results.set(entry.candidate.pieceId,
                 captureOnly && index === winner ? {
                     survivors: entry.contents, casualties: [], captured: []
-                } : resolveCandidateCasualties(entry.candidate, entry.probability, index !== winner,
+                } : resolveCandidateCasualties(entry.candidate, entry.casualtyProbability, index !== winner,
                     data.some(other => other.contents.some(unit => getUnitType(unit) === 'r')), rolls)));
             const sallyDefenderIds = new Set(sides[1 - winner].filter(army => army.isSallyDefender)
                 .flatMap(army => getPieceContents(army).map(unit => unit.id)));
@@ -124,6 +128,7 @@ function fightAlliedSides(sides, square) {
                 btnProceedBattle.onclick = null;
                 clashOverlay.classList.add('hidden');
                 clearBattleTarget();
+                closeBattleLuckyCardWindow(battleId);
                 resolve({
                     winners: sides[winner], losers: sides[1 - winner],
                     winnerResult: results.get(group.candidates[winner].pieceId),
@@ -267,7 +272,7 @@ async function returnAlliedArmy(army, battleSquare, allowBattleSquare = false) {
             const existing = getPieceAt(...square, army.player);
             const combined = [...(existing ? getPieceContents(existing) : []), ...contents];
             putPieceAt(...square, {
-                id: existing?.id || `${army.pieceId}::return::${square.join('_')}`,
+                id: existing?.id || origin.pieceId || `${army.pieceId}::return::${square.join('_')}`,
                 player: army.player, type: getMergedPieceType(combined), contents: combined
             });
             placed.push(square);
@@ -327,6 +332,12 @@ async function resolveAlliedEncounter(group) {
         break;
     }
     if (castleOwner) {
+        towers.forEach(unit => {
+            if (castleOwner <= PLAYERS.length && unit.player !== castleOwner &&
+                typeof recordDefendorCastleLoss === 'function') {
+                recordDefendorCastleLoss(unit.player);
+            }
+        });
         armies.find(army => army.player === castleOwner).contents.push(...towers.map(unit => ({
             ...unit, player: castleOwner, id: `${unit.id}::conquered::${gameState.round}`,
             name: getNextUnitName(castleOwner, 'r')
@@ -372,7 +383,10 @@ async function resolveAlliedSally(group) {
             source.contents = getPieceContents(source).filter(unit => getUnitType(unit) === 'r');
         } else removePieceAt(...candidate.from, candidate.pieceId);
         const entry = byPlayer.get(candidate.player);
-        const origin = { square: candidate.from, ids: candidate.contents.map(unit => unit.id) };
+        const origin = {
+            square: candidate.from, pieceId: candidate.pieceId,
+            ids: candidate.contents.map(unit => unit.id)
+        };
         if (entry) {
             entry.contents.push(...candidate.contents);
             entry.origins.push(origin);

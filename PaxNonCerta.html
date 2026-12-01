@@ -38,6 +38,15 @@
                     <div class="board-objectives">
                         <section id="objectives-panel" class="objectives-panel hidden" aria-labelledby="objectives-title">
                             <h2 id="objectives-title">Your objectives</h2>
+                            <details id="completed-goals" class="completed-goals">
+                                <summary title="Completed missions and objectives" aria-label="Completed missions and objectives">🏅</summary>
+                                <div class="completed-goals-popup">
+                                    <h3>Completed objectives</h3>
+                                    <ul id="completed-objectives-list" class="objectives-list"></ul>
+                                    <h3>Completed missions</h3>
+                                    <ul id="completed-missions-list" class="objectives-list"></ul>
+                                </div>
+                            </details>
                             <div id="objectives-score" aria-live="polite"></div>
                             <div class="objectives-sections">
                                 <section class="objectives-section" aria-labelledby="permanent-objectives-title">
@@ -47,10 +56,10 @@
                                     </div>
                                 </section>
                                 <section id="temporary-objectives-panel" class="objectives-section temporary-objectives hidden" aria-labelledby="temporary-objectives-title">
-                                    <h3 id="temporary-objectives-title">Temporary objectives</h3>
+                                    <h3 id="temporary-objectives-title">Missions</h3>
                                     <div id="temporary-objectives-summary" class="objectives-summary"></div>
                                     <div class="objectives-scroll">
-                                        <ul id="temporary-objectives-list" class="objectives-list" aria-label="Private temporary objective checklist"></ul>
+                                        <ul id="temporary-objectives-list" class="objectives-list" aria-label="Private missions"></ul>
                                     </div>
                                 </section>
                             </div>
@@ -60,7 +69,7 @@
                         </div>
                     </div>
                     <div class="plan-actions">
-                        <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the temporary objective cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new temporary objectives at the end of each cycle">
+                        <div id="round-clock" class="plan-action round-clock" role="group" aria-label="Round clock: round 1 of 12 in the mission cycle; province food decreases after rounds 4, 8, and 12; purchases available every round during planning; new missions at the end of each cycle">
                             <svg class="plan-action-icon round-clock-face" viewBox="0 0 100 100" aria-hidden="true">
                                 <defs>
                                     <path id="round-clock-slice-shape" d="M50 50 L50 8 A42 42 0 0 1 71 13.627 Z"></path>
@@ -139,11 +148,11 @@
                         </div>
                         <div id="battle-candidates" class="battle-candidates"></div>
                         <details class="battle-explanation">
-                            <summary title="Odds use raw strength raised to 1.35: counted stack units, +20% per unit above the strongest opponent, King +10%, Queen/Bishop +5%, XP/armour +5% per level, then stationary Tower defence ×3 (or ×4/×5 for upgraded Castles). XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection." aria-label="Battle rules">ⓘ</summary>
+                            <summary title="Odds use raw strength raised to 1.35: counted stack units, +20% per unit above the strongest opponent, King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but contributes 0.5 base strength; its defence multiplies battle weight by 1.2 (or 2.2/3.2 for upgraded Castles). The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection." aria-label="Battle rules">ⓘ</summary>
                             <div>
                                 Odds use raw strength raised to 1.35: counted stack units, +20% per unit above the strongest opponent,
-                                King +10%, Queen/Bishop +5%, XP/armour +5% per level, then stationary Tower defence ×3 (upgraded Castles ×4 or ×5).
-                                XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection.
+                                King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but adds 0.5 base strength; Tower defence multiplies battle weight by ×1.2 (upgraded Castles ×2.2 or ×3.2).
+                                The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds; casualty calculations retain their previous bonuses. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection.
                                 Defeated lone Queens/Kings use 60%/75% base casualty risk before battle modifiers.
                                 Defeated casualties are captured: the winner chooses Prisoner or Execute. Prisoners never fight or route.
                                 Each retreat adds Routed: -20% strength and +25 percentage points casualty risk,
@@ -152,6 +161,7 @@
                             </div>
                         </details>
                         <div id="clash-result" class="battle-status">Ready</div>
+                        <div id="battle-lucky-cards" class="battle-lucky-cards hidden"></div>
                         <div id="battle-rolls" class="battle-rolls"></div>
                         <div id="capture-choices" class="capture-choices"></div>
                         <div class="battle-actions">
@@ -271,6 +281,7 @@
         </div>
     </div>
 
+    <button type="button" id="intercept-inbox" class="btn btn-amber intercept-inbox hidden" aria-label="Open intercepted messages">Intercepted messages</button>
     <section id="private-chat" class="private-chat hidden" role="dialog" aria-labelledby="private-chat-title">
         <div class="private-chat-header">
             <h2 id="private-chat-title">Private chat</h2>

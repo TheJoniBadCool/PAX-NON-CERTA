@@ -42,8 +42,53 @@ const LUCKY_CARD_TYPES = {
         label: 'Sabotage Grain Storages',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 10c0-2 5-4 11-4s11 2 11 4v15c0 2-5 4-11 4S5 27 5 25Z" fill="#d6a84f" stroke="#854d0e" stroke-width="1.5"/><path d="M5 10c0 2 5 4 11 4s11-2 11-4M5 17c0 2 5 4 11 4s11-2 11-4M11 7l2 5m5-5-2 5m-3 9 2 6" fill="none" stroke="#854d0e" stroke-width="1.5"/><path d="m22 4 2-2 7 7-2 2Z" fill="#78716c" stroke="#44403c" stroke-width="1"/><path d="M23 4c-2-2 1-3 1-4 3 2 3 4 1 6" fill="#f97316" stroke="#c2410c" stroke-width="1"/></svg>',
         description: "Choose another active player's province. Reduce its food meter by 2; reaching 0 causes an immediate rebellion."
+    },
+    'rebel-pawn': {
+        label: 'Rebel Pawn',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4" fill="currentColor"/><path d="M11 13h10l2 12H9Zm-4 14h18v3H7Z" fill="currentColor"/></svg>',
+        description: 'Choose any empty, non-mountain square except a Castle square. Place a Rebel Pawn there without changing province ownership or food.'
+    },
+    'prisoner-release': {
+        label: 'Prisoner Release',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 14V9a6 6 0 0 1 11-3M22 18v5a6 6 0 0 1-11 3M5 16h9m4 0h9m-15-4 4 4-4 4m12-8-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Randomly release one of your prisoners held by a hostile player. The unit returns through the normal 3-round retreat.'
+    },
+    'rally-home': {
+        label: 'Rally Home',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 15 16 5l12 10v13h-9v-8h-6v8H4Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M9 10V5h5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+        description: 'Choose one of your retreating armies. Set its return timer to 0; it attempts to re-enter after this round resolves. If no square is available, it waits under the normal retreat rules.'
+    },
+    intercept: {
+        label: 'Intercept Messenger',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m4 9 12 9L28 9M19 23l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Secretly read new private messages to and from one other player this round and the next two rounds. Online games with at least three players only.'
+    },
+    harass: {
+        label: 'Harrass',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16h17m-6-6 6 6-6 6M22 6h6v20h-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Choose a visible hostile player piece. One random non-prisoner, non-Tower unit retreats for three rounds and gains the normal Routed penalty.'
+    },
+    'free-upgrade': {
+        label: 'Free Upgrade',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 28h24M7 25V14h5V9h8v5h5v11M16 20V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Upgrade one eligible Castle or unit\'s armour by one level for free. Resource sites are excluded; normal upgrade restrictions apply.'
+    },
+    'ambush-ward': {
+        label: 'Ambush Ward',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 27 7v8c0 7-5 12-11 15C10 27 5 22 5 15V7Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="m10 16 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Before a battle roll, cancel hostile forest defenders’ +25% strength bonus for this battle. Forest concealment is unchanged.'
+    },
+    'highground-ward': {
+        label: 'High Ground Ward',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m3 26 9-16 5 8 4-6 8 14Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 26h16m-11-8 3-5 3 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        description: 'Before a battle roll, cancel hostile hill defenders’ +25% strength bonus for this battle.'
     }
 };
+
+function getLuckyCardTypes() {
+    return Object.keys(LUCKY_CARD_TYPES).filter(type => type !== 'intercept' ||
+        (gameState.multiplayer && gameState.activePlayers.filter(Boolean).length >= 3));
+}
 
 function getForceMarchToken(player, pieceId) {
     return gameState.forceMarch?.[player - 1]?.find(token => token.pieceId === pieceId);
@@ -71,6 +116,69 @@ function getForceMarchTargets(player) {
                 !getSiegeForAttacker(piece.id)) {
                 targets.push({ piece, row: r, column: c });
             }
+        });
+    }));
+    return targets;
+}
+
+function getRebelPawnTargets(player) {
+    if (!Number.isInteger(player) || player < 1 || player > 4 ||
+        !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
+    const targets = [];
+    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        if (square || !isPassableSquare(r, c) || getPiecesAt(r, c).some(isTowerPiece)) return;
+        const province = getProvinceIndex(r, c, gameState.boardSize);
+        targets.push({ id: `${r}:${c}`, province, row: r, column: c });
+    }));
+    return targets;
+}
+
+function getPrisonerReleaseTargets(player) {
+    if (!Number.isInteger(player) || player < 1 || player > 4) return [];
+    const targets = [];
+    const addPrisoners = (captor, contents, target) => {
+        if (!Number.isInteger(captor) || captor < 1 || captor > 4 ||
+            arePlayersFriendly(captor, player)) return;
+        getPieceContents({ player: captor, contents }).forEach(unit => {
+            if (isPrisoner(unit) && unit.prisonerOf === captor &&
+                (unit.originalPlayer || unit.player) === player) {
+                targets.push({ ...target, captor, unit });
+            }
+        });
+    };
+    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+        getSquarePieces(square).forEach(piece =>
+            addPrisoners(piece.player, getPieceContents(piece), { piece, square: [r, c] }))));
+    (gameState.retreating || []).forEach((entries, index) => entries.forEach(entry =>
+        addPrisoners(entry.player || index + 1, entry.contents || [],
+            { retreatingEntry: entry, square: entry.battleSquare })));
+    return targets;
+}
+
+function getRallyHomeTargets(player) {
+    if (!Number.isInteger(player) || player < 1 || player > 4) return [];
+    return (gameState.retreating[player - 1] || [])
+        .filter(entry => entry.player === player && typeof entry.id === 'string' && entry.contents?.length)
+        .map(entry => ({ entry }));
+}
+
+function getHarassTargets(player) {
+    if (!Number.isInteger(player) || player < 1 || player > 4 ||
+        !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
+    const visibility = getFogVisibility(player);
+    const targets = [];
+    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        getSquarePieces(square).forEach(piece => {
+            if (piece.player < 1 || piece.player > 4 || piece.player === player ||
+                !gameState.activePlayers[piece.player - 1] || gameState.eliminated[piece.player - 1] ||
+                arePlayersFriendly(player, piece.player)) return;
+            const visible = getVisiblePieces(r, c, player, visibility)
+                .find(candidate => candidate.id === piece.id);
+            if (!visible) return;
+            const eligibleUnitIds = getPieceContents(visible).filter(unit =>
+                getUnitType(unit) !== 'r' && !isPrisoner(unit)).map(unit => unit.id);
+            if (!eligibleUnitIds.length) return;
+            targets.push({ piece, row: r, column: c, eligibleUnitIds });
         });
     }));
     return targets;
@@ -123,6 +231,9 @@ function useLuckyCard(player, cardId, target) {
     const hand = gameState.luckyCards[player - 1];
     const card = hand.find(entry => entry.id === cardId);
     if (!card || !Object.hasOwn(LUCKY_CARD_TYPES, card.type)) return 'That Lucky Card is not in your hand.';
+    if (['ambush-ward', 'highground-ward'].includes(card.type)) {
+        return 'Play this card before an eligible battle roll.';
+    }
     if (card.type === 'steal') {
         if (!RESOURCE_TYPES.some(resource => resource.key === target)) return 'Choose a valid resource type.';
         const holder = getResourceHolderForPlayer(player);
@@ -165,6 +276,14 @@ function useLuckyCard(player, cardId, target) {
         });
         refreshResourceTotals();
         logAction(`Player ${player} used Resources Burglar and stole all resources from Player ${target}.`);
+    } else if (card.type === 'intercept') {
+        if (!gameState.multiplayer || gameState.activePlayers.filter(Boolean).length < 3) {
+            return 'Intercept Messenger requires an online game with at least three players.';
+        }
+        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+            !gameState.activePlayers[target - 1]) {
+            return 'Choose another player in the match.';
+        }
     } else if (card.type === 'immobilize') {
         if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
@@ -200,6 +319,81 @@ function useLuckyCard(player, cardId, target) {
             reconcileCapitals();
             refreshResourceTotals();
         }
+    } else if (card.type === 'rebel-pawn') {
+        const validTarget = typeof target === 'string' &&
+            /^(?:0|[1-9][0-9]*):(?:0|[1-9][0-9]*)$/.test(target);
+        const selected = validTarget
+            ? getRebelPawnTargets(player).find(entry => entry.id === target)
+            : null;
+        if (!selected) {
+            return 'Choose an empty, non-mountain square other than a Castle square.';
+        }
+        const id = `lucky_rebel_${card.id}`;
+        const pawn = createUnit(REBEL_PLAYER_ID, 'p', `${id}::pawn`, 'Rebel Pawn');
+        gameState.board[selected.row][selected.column] = {
+            id, player: REBEL_PLAYER_ID, type: 'p', contents: [pawn]
+        };
+        logAction(`Player ${player} used Rebel Pawn at ${coordsToNotation(selected.row, selected.column)} in Province ${selected.province + 1}.`);
+    } else if (card.type === 'prisoner-release') {
+        const targets = getPrisonerReleaseTargets(player);
+        if (!targets.length) return 'You have no prisoners held by a hostile player.';
+        const selected = targets[Math.floor(Math.random() * targets.length)];
+        const unit = selected.unit;
+        if (selected.retreatingEntry) {
+            selected.retreatingEntry.contents = selected.retreatingEntry.contents
+                .filter(entry => entry.id !== unit.id);
+            if (!selected.retreatingEntry.contents.length) {
+                const captorRetreats = gameState.retreating[selected.captor - 1];
+                gameState.retreating[selected.captor - 1] = captorRetreats
+                    .filter(entry => entry !== selected.retreatingEntry);
+            }
+        } else {
+            const contents = getPieceContents(selected.piece).filter(entry => entry.id !== unit.id);
+            if (contents.length) {
+                selected.piece.contents = contents;
+                selected.piece.type = getMergedPieceType(contents);
+            } else {
+                removePieceAt(...selected.square, selected.piece.id);
+            }
+        }
+        cancelReleasedPrisonerPlans(new Set([unit.id]));
+        if (typeof recordMissionPrisonerRelease === 'function') {
+            recordMissionPrisonerRelease(player, unit);
+        }
+        queueRetreat(player, [restorePrisoner(unit)], selected.square, true);
+        logAction(`Player ${player} used Prisoner Release and freed ${escapeHtml(getUnitName(unit))} from Player ${selected.captor}; the unit will re-enter after three rounds.`);
+    } else if (card.type === 'rally-home') {
+        const selected = getRallyHomeTargets(player).find(({ entry }) => entry.id === target)?.entry;
+        if (!selected) return 'Choose one of your retreating armies.';
+        selected.reentryRound = gameState.round;
+        logAction(`Player ${player} used Rally Home; the selected retreating army will attempt to re-enter after this round resolves.`);
+    } else if (card.type === 'harass') {
+        const selected = getHarassTargets(player).find(({ piece }) => piece.id === target);
+        if (!selected) return 'Choose a visible piece belonging to a hostile, active player with an eligible unit.';
+        const contents = getPieceContents(selected.piece);
+        const eligible = contents.filter(unit => selected.eligibleUnitIds.includes(unit.id));
+        if (!eligible.length) return 'That piece no longer has an eligible unit.';
+        const unit = eligible[Math.floor(Math.random() * eligible.length)];
+        const source = selected.piece;
+        const siege = getSiegeForAttacker(source.id);
+        cancelPieceMovementPaths(source, source.player);
+        cancelReleasedPrisonerPlans(new Set([unit.id]));
+        source.contents = contents.filter(entry => entry.id !== unit.id);
+        if (source.contents.length) source.type = getMergedPieceType(source.contents);
+        else removePieceAt(selected.row, selected.column, source.id);
+        if (siege && getUnitType(unit) === 'p') {
+            siege.attackers = siege.attackers.filter(attacker => attacker.pieceId !== source.id);
+        }
+        syncSieges();
+        queueRetreat(source.player, [unit], [selected.row, selected.column]);
+        logAction(`Player ${player} used Harrass against Player ${source.player}; one unit entered a three-round retreat.`);
+    } else if (card.type === 'free-upgrade') {
+        const match = typeof target === 'string' && /^(castle|armour):(.+)$/.exec(target);
+        if (!match || !getPurchaseConditions(player, match[1], match[2]).every(condition => condition.eligible)) {
+            return 'Choose an eligible Castle or unit armour upgrade.';
+        }
+        applyPurchasedUpgrade(player, match[1], match[2]);
+        logAction(`Player ${player} used Free Upgrade.`);
     } else {
         if (!isPawnRestTurn()) return 'Force March can only be used during an even-numbered round.';
         if (isPlayerImmobilized(player)) return 'Force March cannot be used while you are immobilized.';
@@ -223,6 +417,35 @@ function useLuckyCard(player, cardId, target) {
         logAction(`Player ${player} used Force March for ${getPieceLabel(targetPiece.type)} at ${coordsToNotation(...targetSquare)}.`);
     }
     hand.splice(hand.indexOf(card), 1);
+    return null;
+}
+
+function useBattleLuckyCard(player, cardId, battleId) {
+    const pending = gameState.pendingBattle;
+    if (gameState.phase !== 'RESOLVING' || !pending || pending.id !== battleId || pending.started) {
+        return 'That battle is no longer waiting for a Lucky Card.';
+    }
+    const hand = gameState.luckyCards[player - 1];
+    const card = hand?.find(entry => entry.id === cardId);
+    if (!card || !['ambush-ward', 'highground-ward'].includes(card.type)) {
+        return 'That terrain Lucky Card is not in your hand.';
+    }
+    const options = getBattleLuckyCardOptions(pending.group);
+    if (!options.some(option => option.player === player && option.cardType === card.type)) {
+        return 'That card cannot cancel a terrain bonus in this battle.';
+    }
+    const hostileBonuses = pending.group.candidates.filter(candidate =>
+        (candidate.terrainBonus || 0) > 0 &&
+        getBattleCandidatePlayers(candidate).some(defender => !arePlayersFriendly(player, defender)) &&
+        hasBattleCombatant(candidate)
+    );
+    if (!hostileBonuses.length) return 'No hostile terrain bonus remains to cancel.';
+    hostileBonuses.forEach(candidate => { candidate.terrainBonus = 0; });
+    hand.splice(hand.indexOf(card), 1);
+    const label = LUCKY_CARD_TYPES[card.type].label;
+    logAction(`Player ${player} used ${label}; hostile terrain defence was cancelled for this battle.`);
+    renderBattleCandidates(pending.group);
+    renderBattleLuckyCards(pending.group, pending.id);
     return null;
 }
 
@@ -274,31 +497,9 @@ function spendPlayerResources(player, cost) {
     return true;
 }
 
-function getCapitalProvince(player) {
-    const capitalId = gameState.capitalTowerIds?.[player - 1];
-    if (!capitalId) return null;
-    for (let row = 0; row < gameState.boardSize; row++) {
-        for (let column = 0; column < gameState.boardSize; column++) {
-            const tower = getPiecesAt(row, column).find(piece =>
-                piece.player === player && getPieceContents(piece).some(unit =>
-                    unit.id === capitalId && getUnitType(unit) === 'r'));
-            if (tower) return getProvinceIndex(row, column, gameState.boardSize);
-        }
-    }
-    return null;
-}
-
-function isProvinceAdjacentToCapital(province, player) {
-    const capital = getCapitalProvince(player);
-    if (capital === null || province === capital) return false;
-    return Math.abs(Math.floor(province / 4) - Math.floor(capital / 4)) +
-        Math.abs((province % 4) - (capital % 4)) === 1;
-}
-
 function getRecruitingCastle(province, player) {
     if (!Number.isInteger(province) || province < 0 || province >= 16 ||
         getProvinceOwners(gameState.board)[province] !== player ||
-        !isProvinceAdjacentToCapital(province, player) ||
         gameState.provinceRecruitmentUsed?.[province]) return null;
     for (let row = 0; row < gameState.boardSize; row++) {
         for (let column = 0; column < gameState.boardSize; column++) {
@@ -402,8 +603,7 @@ function getPurchaseConditions(player, action, targetId = null, options = {}) {
         add('Owned Castle', target);
         if (target) {
             add('Owned province', getProvinceOwners(gameState.board)[target.province] === player);
-            add('Adjacent to capital', isProvinceAdjacentToCapital(target.province, player));
-            add('Province not already used', !gameState.provinceRecruitmentUsed?.[target.province]);
+            add('Province not used for recruitment', !gameState.provinceRecruitmentUsed?.[target.province]);
         }
     } else if (action === 'armour') {
         const target = targetId === null ? null : findOwnedUnit(player, targetId, true);
@@ -441,6 +641,38 @@ function applyCastleUpgrade(target) {
     });
 }
 
+function recordBuilderUpgrade(player, category, id) {
+    const progress = gameState.builderProgress?.[player - 1];
+    if (!progress || !['castles', 'resources'].includes(category) || id === null || id === undefined) return;
+    if (!progress[category].includes(id)) progress[category].push(id);
+}
+
+function getFreeUpgradeTargets(player) {
+    const targets = [];
+    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+        getSquarePieces(square).filter(piece => piece.player === player && isTowerPiece(piece))
+            .forEach(piece => getPieceContents(piece).filter(unit => !isPrisoner(unit)).forEach(unit => {
+                const action = getUnitType(unit) === 'r' ? 'castle' : 'armour';
+                if (getPurchaseConditions(player, action, unit.id).every(condition => condition.eligible)) {
+                    targets.push({ action, unit, row: r, column: c });
+                }
+            }))));
+    return targets;
+}
+
+function applyPurchasedUpgrade(player, action, targetId) {
+    if (action === 'armour') {
+        const { unit } = findOwnedUnit(player, targetId, true);
+        unit.armour = 1;
+        logAction(`🛡️ <b>${getUnitName(unit)}</b> armour upgraded to 1.`);
+    } else {
+        const target = getCastleUpgradeTarget(player, targetId);
+        applyCastleUpgrade(target);
+        recordBuilderUpgrade(player, 'castles', target.unit.castleId || target.unit.id);
+        logAction(`🏰 Castle upgraded to level ${target.unit.castleUpgradeLevel}.`);
+    }
+}
+
 function purchaseResourceAction(player, action, targetId = null, options = {}) {
     if (!canPurchaseResourceAction(player, action, targetId, options)) return false;
     const cost = RESOURCE_PURCHASE_COSTS[action];
@@ -454,21 +686,16 @@ function purchaseResourceAction(player, action, targetId = null, options = {}) {
         castle.type = getMergedPieceType(castle.contents);
         gameState.provinceRecruitmentUsed[province] = true;
         logAction(`Player ${player} purchased ${action === 'pawn' ? 'a Pawn' : 'a Horse'} in province ${province + 1}.`);
-    } else if (action === 'armour') {
-        const { unit } = findOwnedUnit(player, targetId, true);
-        unit.armour = 1;
-        logAction(`🛡️ <b>${getUnitName(unit)}</b> armour upgraded to 1.`);
-    } else if (action === 'castle') {
-        const target = getCastleUpgradeTarget(player, targetId);
-        applyCastleUpgrade(target);
-        logAction(`🏰 Castle upgraded to level ${target.unit.castleUpgradeLevel}.`);
+    } else if (action === 'armour' || action === 'castle') {
+        applyPurchasedUpgrade(player, action, targetId);
     } else if (action === 'resource') {
         const { province, resource } = getResourceUpgradeTarget(targetId);
         resource.productionUpgraded = true;
+        recordBuilderUpgrade(player, 'resources', targetId);
         const type = RESOURCE_TYPES.find(entry => entry.key === resource.type);
         logAction(`${type.icon} ${type.label} production in province ${province + 1} upgraded to 2.`);
     } else if (action === 'lucky') {
-        const types = Object.keys(LUCKY_CARD_TYPES);
+        const types = getLuckyCardTypes();
         gameState.luckyCards[player - 1].push({
             id: `lucky_${gameState.nextLuckyCardId++}`,
             type: types[Math.floor(Math.random() * types.length)]

@@ -54,6 +54,9 @@ class FakeConnection {
 let relay;
 let savedTurn;
 let finishSave;
+let finishIntercept;
+let failIntercept;
+let interceptCall;
 let nextTimeoutId = 0;
 const scheduledTimeouts = [];
 class PaxRelay {
@@ -71,6 +74,14 @@ class PaxRelay {
     rpc(name, args) {
         if (name === 'pax_send_private') {
             this.privateSent = args;
+            return Promise.resolve();
+        }
+        if (name === 'pax_activate_intercept') {
+            interceptCall = args;
+            return new Promise((resolve, reject) => { finishIntercept = resolve; failIntercept = reject; });
+        }
+        if (name === 'pax_advance_intercept_round') {
+            this.interceptRound = args;
             return Promise.resolve();
         }
         assert(name === 'pax_host_turn', 'Host must persist its plan');
@@ -115,6 +126,7 @@ let captureRequest;
 let refillRequest;
 let prisonerRequest;
 let spoilsRequest;
+let battleCardRequest;
 let starts = 0;
 let agreementsFinished = 0;
 let now = 100000;
@@ -149,6 +161,11 @@ const ctx = {
     mergePrompt: element(), pieceTooltip: element(), btnMergeConfirm: element(),
     btnFinishPlan: element(), btnRestart: element(), activePlayerDescEl: element(),
     hintTextEl: element(), btnStartBattle: element(), btnProceedBattle: element(),
+    renderBattleLuckyCards() {},
+    useBattleLuckyCard(player, cardId, battleId) {
+        battleCardRequest = { player, cardId, battleId };
+        return null;
+    },
     startNewGame(players, board, size, seed, map, startingPosition = 'corner') {
         starts++;
         state.activePlayers = players;
@@ -259,7 +276,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/board-utils.js')}
     return { towersAreSpaced, getProvinceResources, getProvinceIndex, isTowerPiece,
-        cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan };
+        cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome };
 }`)({
     gameState: state,
     REBEL_PLAYER_ID: 5,
@@ -271,7 +288,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/models.js')}
     ${readSource('js/movement-rules.js')}
     return { validatePrisonerPlans, getPlannedPieceContents, isPrisoner, canMoveWholePiece, canMoveHeldUnit,
-        getMergedPieceType, getSquarePieces, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
+        getMergedPieceType, getUnitName, getSquarePieces, getPieceAt, getPieceByIdAt, getPiecesAt, arePlayersAllied,
         arePlayersFriendly, putPieceAt, removePieceAt, canUnitsEnterSquare,
         getAdjacentMoves, getUnitType,
         releaseAlliancePrisoners, cancelReleasedPrisonerPlans };
@@ -284,14 +301,20 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/constants.js')}
     ${readSource('js/board-utils.js')}
     ${readSource('js/resource-purchases.js')}
+    ${readSource('js/battle-rules.js')}
     function getUnitType(unit) { return unit.type; }
     return { getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
-        purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans };
+        purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions };
 }`)(ctx));
 
 async function run() {
     const privateReceived = [];
-    ctx.PrivateChat = { reset() {}, receive(index, body) { privateReceived.push({ index, body }); } };
+    const interceptedMessages = [];
+    ctx.PrivateChat = {
+        reset() {},
+        receive(index, body) { privateReceived.push({ index, body }); },
+        receiveIntercept(from, to, body) { interceptedMessages.push({ from, to, body }); }
+    };
     const multiplayer = new Function('ctx', `with (ctx) { ${source}\n return Multiplayer; }`)(ctx);
     ctx.Multiplayer = multiplayer;
     document.getElementById('mp-name').value = 'Host';
@@ -430,6 +453,15 @@ async function run() {
         privateReceived[0].body === 'secret', 'Private messages require a known sender and current game');
     assert(relay.handlers.privateMessage({ sender_id: 'guest-id', game_id: 2, body: 'future' }) === false,
         'Future-game messages wait for the corresponding snapshot');
+    multiplayer.getPrivateChatState().roster[2] = { userId: 'third-id', connected: true };
+    relay.handlers.privateMessage({ sender_id: 'guest-id', original_recipient_id: 'third-id',
+        game_id: 1, body: 'intercepted' });
+    relay.handlers.privateMessage({ sender_id: 'guest-id', original_recipient_id: 'host-id',
+        game_id: 1, body: 'not an intercepted copy' });
+    assert(interceptedMessages.length === 1 && interceptedMessages[0].from === 1 &&
+        interceptedMessages[0].to === 2 && interceptedMessages[0].body === 'intercepted',
+        'Intercepted copies are routed separately and identify both participants');
+    multiplayer.getPrivateChatState().roster[2] = null;
     assert(starts === 1 && state.board[0][0].id === 'guest-piece' &&
         state.board[0][0].contents[0].experience === 2,
         'Starting must use the confirmed custom board, not discarded edits');
@@ -446,11 +478,21 @@ async function run() {
     assert(!state.committed[1], 'The host must reject plans that enter mountains');
     state.biomes[0][1] = 'plains';
     state.horde[1] = true;
-    state.missionBatches = [{ missions: [{ secret: 'Host mission' }] },
-        { missions: [{ secret: 'Guest mission' }] }, null, null];
+    state.missionBatches = [{ missions: [{ secret: 'Host mission' }],
+        completedMissions: [{ secret: 'Host completed mission' }] },
+        { missions: [{ secret: 'Guest mission' }],
+            completedMissions: [{ secret: 'Guest completed mission' }] }, null, null];
     state.missionPoints = [7, 2, 0, 0];
+    const savedObjectives = state.objectives;
+    state.objectives = [
+        savedObjectives[0],
+        [{ ...savedObjectives[1][0], kind: 'defendor', points: 4, completed: false, castleLost: true }], [], []
+    ];
     guest.emit('data', { type: 'join', name: 'Guest' });
     const sync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(sync.game.objectives[0].length === 0 && sync.game.objectives[1][0].castleLost,
+        'Reconnect snapshots keep Defendor failure private and permanent for its owner');
+    state.objectives = savedObjectives;
     sync.game.capitalTowerIds = [...sync.game.capitalTowerIds];
     sync.game.horde = [...sync.game.horde];
     assert(sync.game.board[0][0].id === 'guest-piece' &&
@@ -523,6 +565,13 @@ async function run() {
         cardsSync.game.forceMarch[1][0].pieceId === 'guest-march' &&
         !JSON.stringify(cardsSync).includes('host-secret-march'),
         'Snapshots disclose only the recipient hand and Force March permissions');
+    multiplayer.broadcastResolutionStart([{
+        player: 1, pieceId: 'moving-piece', from: [1, 1], to: [1, 2],
+        visibleTargetIds: ['private-visible-target']
+    }]);
+    const animation = guest.sent.filter(message => message.type === 'anim').pop();
+    assert(animation && !JSON.stringify(animation).includes('private-visible-target'),
+        'Per-player target visibility is not disclosed in animation broadcasts');
     const cardMessage = { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-stop-card', target: 1 };
     guest.emit('data', { ...cardMessage, gameId: 99 });
     guest.emit('data', { ...cardMessage, round: 99 });
@@ -543,6 +592,57 @@ async function run() {
         usedCardSync.game.luckyCards[1].length === 0, 'Card use and public effects synchronize');
     guest.emit('data', cardMessage);
     assert(state.immobilizedUntilRound[0] === 5, 'Replayed requests cannot reuse cards');
+    state.phase = 'RESOLVING';
+    const battleCardMessage = {
+        type: 'battle-card', gameId: 1, round: 4, cardId: 'guest-ward', battleId: 'battle-valid',
+        player: 1
+    };
+    guest.emit('data', { ...battleCardMessage, gameId: 99 });
+    guest.emit('data', battleCardMessage);
+    assert(battleCardRequest.player === 2 && battleCardRequest.cardId === 'guest-ward' &&
+        battleCardRequest.battleId === 'battle-valid',
+        'The host derives the battle-card owner from the authenticated connection');
+    state.phase = 'PLANNING';
+    const guestUpgradeUnit = { id: 'guest-free-armour', player: 2, type: 'p', name: 'Guest Pawn', armour: 0 };
+    state.board[1][0].contents.push(guestUpgradeUnit);
+    state.luckyCards[1].push({ id: 'guest-free-upgrade', type: 'free-upgrade' });
+    const upgradeMessage = { type: 'lucky-card', gameId: 1, round: 4,
+        cardId: 'guest-free-upgrade', target: 'resource:0:0' };
+    guest.emit('data', upgradeMessage);
+    assert(state.luckyCards[1].length === 1 && guestUpgradeUnit.armour === 0,
+        'The host rejects resource targets without consuming Free Upgrade');
+    guest.emit('data', { ...upgradeMessage, target: 'armour:guest-free-armour' });
+    assert(guestUpgradeUnit.armour === 1 && state.luckyCards[1].length === 0,
+        'The host applies a guest Free Upgrade without resources');
+    const upgradeSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(upgradeSync.game.board[1][0].contents.some(unit =>
+        unit.id === 'guest-free-armour' && unit.armour === 1),
+        'The upgraded unit is included in guest snapshots');
+    state.activePlayers[2] = true;
+    state.luckyCards[1].push({ id: 'guest-intercept', type: 'intercept' });
+    guest.emit('data', { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-intercept', target: 1 });
+    assert(interceptCall && interceptCall.p_interceptor === 'guest-id' &&
+        interceptCall.p_target === 'host-id' && interceptCall.p_round === 4,
+        'The host authorizes the correct private interception');
+    assert(state.luckyCards[1].length === 0, 'A pending activation reserves its card');
+    guest.emit('data', { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-intercept', target: 1 });
+    finishIntercept();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert(guest.sent.some(message => message.type === 'notice' && message.text.includes('through round 6')),
+        'Only the owner receives activation confirmation');
+    await multiplayer.advanceInterceptRound(5);
+    assert(relay.interceptRound.p_round === 5 && relay.interceptRound.p_game === 1,
+        'The host advances the private-message round before game progression');
+    state.luckyCards[1].push({ id: 'guest-intercept-failure', type: 'intercept' });
+    guest.emit('data', { type: 'lucky-card', gameId: 1, round: 4, cardId: 'guest-intercept-failure', target: 1 });
+    failIntercept({ code: 'P0001', message: 'database rejected activation' });
+    await Promise.resolve();
+    await Promise.resolve();
+    assert(state.luckyCards[1].some(card => card.id === 'guest-intercept-failure') &&
+        guest.sent.some(message => message.type === 'notice' && message.text.includes('was not used')),
+        'Definitive database failures restore the card and inform its owner');
+    state.activePlayers[2] = false;
     state.plans = savedPlans;
     state.luckyCards = [[], [], [], []];
     state.immobilizedUntilRound = [0, 0, 0, 0];
@@ -566,8 +666,11 @@ async function run() {
         !JSON.stringify(sync).includes('Host secret'), 'Snapshots must not leak another player objective');
     assert(sync.game.missionBatches[0] === null &&
         sync.game.missionBatches[1].missions[0].secret === 'Guest mission' &&
+        sync.game.missionBatches[1].completedMissions[0].secret === 'Guest completed mission' &&
         sync.game.missionPoints[0] === null && sync.game.missionPoints[1] === 2 &&
-        !JSON.stringify(sync).includes('Host mission'), 'Snapshots must keep missions and their permanent points private');
+        !JSON.stringify(sync).includes('Host mission') &&
+        !JSON.stringify(sync).includes('Host completed mission'),
+        'Snapshots must keep active and completed missions and their permanent points private');
     multiplayer.renameMyPlayer('Host Captain');
     assert(ctx.PLAYERS[0].name === 'Host Captain' &&
         guest.sent.filter(message => message.type === 'sync').pop().roster[0].name === 'Host Captain',
@@ -975,6 +1078,11 @@ async function run() {
     assert(sentCard.type === 'lucky-card' && sentCard.cardId === 'rejoined-card' &&
         sentCard.target === 'gold' && sentCard.gameId === 1 && sentCard.round === 1,
         'Guest card requests carry the card identity, target, game, and round');
+    multiplayer.requestBattleLuckyCard('rejoined-battle-card', 'battle-1');
+    const sentBattleCard = relay.connection.sent.at(-1);
+    assert(sentBattleCard.type === 'battle-card' && sentBattleCard.cardId === 'rejoined-battle-card' &&
+        sentBattleCard.battleId === 'battle-1' && sentBattleCard.gameId === 1 &&
+        sentBattleCard.round === 1, 'Guest battle cards carry card, battle, game, and round identity');
     relay.connection.emit('data', sharedSync);
     multiplayer.requestAlliedSpoils('shared-spoils', 'choose', 2);
     const guestSpoils = relay.connection.sent.at(-1);

@@ -48,10 +48,12 @@ class GameState {
         this.resourceTrades = [];
         this.nextResourceTradeId = 1;
         this.objectives = [[], [], [], []];
+        this.builderProgress = [1, 2, 3, 4].map(() => ({ castles: [], resources: [] }));
         this.scores = [0, 0, 0, 0];
         this.missionBatches = [null, null, null, null];
         this.missionPoints = [0, 0, 0, 0];
         this.pendingCapture = null;
+        this.pendingBattle = null;
         this.captureRecipient = null;
         this.pendingSpoils = null;
         this.resourceMode = '16';

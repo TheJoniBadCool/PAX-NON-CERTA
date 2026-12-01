@@ -12,7 +12,7 @@ const context = vm.createContext({
     console, Math: randomMath, randomLevel: () => 0, logAction() {}, renderRetreatTable() {},
     isTowerGateMove: () => true
 });
-['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'movement-rules',
+['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'resource-purchases', 'movement-rules',
     'planning-rules', 'battle-rules', 'retreat-rules', 'board-setup'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
@@ -164,7 +164,7 @@ for (const size of [12, 16]) {
                 contents: api.getPieceContents(rebelCastles[0]), isStationary: true }
         ] });
         assert.equal(rebelBattle.find(entry => entry.candidate.player === api.rebelId)
-            .towerDefenderBonus, 3, 'Rebel castles must defend like normal Towers');
+            .towerDefenderBonus, 1.2, 'Rebel castles must defend like normal Towers');
         state.biomes[rebelRow][rebelColumn] = 'forest';
         assert.equal(api.getVisiblePiece(rebelRow, rebelColumn, 1)?.player ?? null,
             api.getFogVisibility(1)[rebelRow][rebelColumn] ? api.rebelId : null,
