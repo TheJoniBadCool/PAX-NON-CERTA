@@ -7,7 +7,8 @@ function element() {
     const handlers = {};
     let html = '';
     return {
-        innerText: '', style: {}, children: [], disabled: false, handlers, queries: {},
+        innerText: '', style: { setProperty(name, value) { this[name] = value; } },
+        children: [], disabled: false, handlers, queries: {},
         offsetWidth: 24, offsetHeight: 24, offsetTop: 0, offsetLeft: 0, clientWidth: 640, clientHeight: 640,
         set innerHTML(value) { html = value; this.children = []; },
         get innerHTML() { return html; },
@@ -50,7 +51,7 @@ const context = vm.createContext({
 });
 ['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'board-utils', 'capital-rules', 'movement-rules',
     'planning-rules', 'battle-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'siege-rules',
-    'resource-purchases', 'province-food', 'allied-resolution', 'path-planning', 'game']
+'resource-purchases', 'province-food', 'mercenaries', 'allied-resolution', 'path-planning', 'game']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`({
     state: gameState, createUnit, getBattleCandidateData, casualtyChance,
@@ -499,10 +500,34 @@ async function run() {
     state.board[7][7] = piece(1, [unit(1, 'b', 'scout')]);
     await api.animatePlannedMovements([fogMove]);
     assert.equal(animationLayer.children.length, 1, 'Scouted enemy movement remains animated');
+    assert.equal(animationLayer.children[0].style.width, '6.25%',
+        'Movement tokens scale to the current board dimensions');
+    assert.equal(animationLayer.children[0].style['--move-x'], '100%',
+        'Movement tokens travel exactly one square');
     state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
     state.biomes[8][9] = 'forest';
     await api.animatePlannedMovements([fogMove]);
     assert.equal(animationLayer.children.length, 0, 'Scouting cannot animate concealed forest arrivals');
+
+    state.boardSize = 8;
+    state.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    state.biomes = Array.from({ length: 8 }, () => Array(8).fill('plains'));
+    state.board[3][3] = piece(1, [unit(1, 'b', 'small-board-scout')]);
+    state.board[4][4] = piece(2, [unit(2, 'n', 'small-board-mover')]);
+    state.board[2][2] = piece(2, [unit(2, 'n', 'second-mover')], 'second-piece');
+    const smallBoardMoves = [
+        { player: 2, pieceId: 'piece-2', from: [4, 4], to: [4, 5], pieceType: 'n', contents: state.board[4][4].contents },
+        { player: 2, pieceId: 'second-piece', from: [2, 2], to: [2, 3], pieceType: 'n', contents: state.board[2][2].contents }
+    ];
+    await api.animatePlannedMovements(smallBoardMoves);
+    assert.equal(animationLayer.children.length, 2, 'Visible moves animate together');
+    assert.equal(animationLayer.children[0].style.width, '12.5%',
+        'Movement token size adapts to smaller boards');
+    assert.equal(animationLayer.children[0].style.left, '50%',
+        'Movement token origin adapts to smaller boards');
+    assert(animationLayer.children.every(token =>
+        token.classList.contains('movement-token-moving')), 'All movement tokens start in the same animation frame');
+
     context.requestAnimationFrame = () => {};
 
     reset();

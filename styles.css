@@ -2577,19 +2577,32 @@
 
         .movement-token {
             position: absolute;
-            width: 6.25%;
-            height: 6.25%;
             display: flex;
             align-items: center;
             justify-content: center;
-            transform: translate(0, 0) scale(0.82);
-            transition: transform 0.34s ease-in-out, opacity 0.12s ease-in;
-            opacity: 0.98;
+            transform: translate3d(0, 0, 0) scale(0.72);
+            transition: transform 0.52s cubic-bezier(0.2, 0.9, 0.25, 1.15),
+                opacity 0.18s ease-out;
+            opacity: 0;
+            filter: drop-shadow(0 3px 4px rgba(15, 23, 42, 0.7));
+            will-change: transform, opacity;
+        }
+
+        .movement-token.movement-token-moving {
+            transform: translate3d(var(--move-x), var(--move-y), 0) scale(1);
+            opacity: 1;
         }
 
         .movement-token .piece-svg {
             width: 82%;
             height: 82%;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .movement-token {
+                transition-duration: 0s;
+                will-change: auto;
+            }
         }
 
         /* Menu & multiplayer */

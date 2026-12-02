@@ -471,6 +471,7 @@
             animationLayer.innerHTML = '';
 
             const visibleMoves = getVisibleMovements(allMoves);
+            const tokens = [];
             for (const move of visibleMoves) {
                 const sourcePiece = move.isUnmerge
                     ? { player: move.player, type: move.pieceType, contents: move.contents }
@@ -486,8 +487,14 @@
                 };
                 const token = document.createElement('div');
                 token.className = `${getPieceClass(sourcePiece)} movement-token`;
-                token.style.left = `${move.from[1] * 6.25}%`;
-                token.style.top = `${move.from[0] * 6.25}%`;
+                const squareSize = 100 / gameState.boardSize;
+                token.style.width = `${squareSize}%`;
+                token.style.height = `${squareSize}%`;
+                token.style.left = `${move.from[1] * squareSize}%`;
+                token.style.top = `${move.from[0] * squareSize}%`;
+                token.style.setProperty('--move-x', `${(move.to[1] - move.from[1]) * 100}%`);
+                token.style.setProperty('--move-y', `${(move.to[0] - move.from[0]) * 100}%`);
+                token.style.transitionDelay = `${Math.min(tokens.length * 35, 140)}ms`;
                 token.style.boxShadow = `0 0 14px ${colors[kind]}`;
                 token.innerHTML = PIECE_SVGS[sourcePiece.type];
                 const captive = getPieceContents(sourcePiece).find(isPrisoner);
@@ -495,16 +502,25 @@
                 const mercenary = getPieceContents(sourcePiece).find(isMercenary);
                 if (mercenary) token.innerHTML += mercenaryBadge(mercenary);
                 animationLayer.appendChild(token);
-
-                await new Promise(resolve => requestAnimationFrame(() => {
-                    token.style.transform = `translate(${(move.to[1] - move.from[1]) * 100}%, ${(move.to[0] - move.from[0]) * 100}%) scale(0.82)`;
-                    resolve();
-                }));
-                await wait(650);
-                token.style.opacity = '0';
-                await wait(200);
-                token.remove();
+                tokens.push(token);
             }
+            if (!tokens.length) return;
+
+            const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            const movementDuration = reducedMotion ? 0 : 520;
+            await new Promise(resolve => requestAnimationFrame(() => {
+                tokens.forEach(token => token.classList.add('movement-token-moving'));
+                resolve();
+            }));
+            await wait(movementDuration + Math.min((tokens.length - 1) * 35, 140));
+            tokens.forEach(token => {
+                token.style.transitionDelay = '0ms';
+                token.style.opacity = '0';
+            });
+            if (!reducedMotion) await wait(180);
+            tokens.forEach(token => {
+                token.remove();
+            });
         }
 
         function startNewGame(selectedPlayers, customBoard = null, boardSize = gameState.boardSize, seed = null,
