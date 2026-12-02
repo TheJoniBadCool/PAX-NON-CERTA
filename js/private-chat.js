@@ -16,7 +16,8 @@ const PrivateChat = (() => {
         const state = gameState.multiplayer ? Multiplayer.getPrivateChatState() : null;
         for (let i = 0; i < 4; i++) {
             const button = $(`private-chat-p${i + 1}`);
-            const visible = !!state && state.started && i !== state.myIndex && !!state.roster[i];
+            const visible = !!state && state.started && i !== state.myIndex &&
+                !!state.roster[i] && !state.roster[i].bot;
             button.classList.toggle('hidden', !visible);
             button.classList.toggle('private-chat-unread', visible && unread[i]);
             const name = PLAYERS[i].name;
@@ -53,7 +54,7 @@ const PrivateChat = (() => {
 
     function open(index) {
         const state = Multiplayer.getPrivateChatState();
-        if (!state.started || index === state.myIndex || !state.roster[index]) return;
+        if (!state.started || index === state.myIndex || !state.roster[index] || state.roster[index].bot) return;
         active = index;
         unread[index] = false;
         input.value = '';

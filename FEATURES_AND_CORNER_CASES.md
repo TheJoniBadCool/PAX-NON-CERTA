@@ -65,6 +65,62 @@ chess rules.
   and combat log.
 - Opening the page shows the player-selection modal.
 
+### Multiplayer bots
+
+- The host may add or remove a bot in any open non-host lobby slot. Bots count
+  toward the selected player count and remain in their slots when returning to
+  the lobby. They run in the host browser and cannot use private chat.
+- In Gentleman's Agreement, bots select and confirm unclaimed provinces,
+  preferring provinces with more resource sites. The host still serializes all
+  claims. During planning bots consider cards, food refills and an economy
+  purchase once per round before humans commit; they plan after every surviving human
+  commits, or at the deadline. Disconnected humans are not silently skipped.
+- Planning uses only the bot's own private data and player-visible board:
+  unseen units, uninspectable stack contents, other players' plans and private
+  objectives, and hidden stockpiles do not inform strategy. The bot uses
+  rule-based heuristics rather than an external AI; it does not yet optimize
+  every mission, objective, card, or player interaction.
+- Bots respond to alliance and exchange requests even while waiting for humans,
+  may initiate diplomacy and exchanges, and participate in mercenary auctions.
+  Bot winners deploy mercenaries automatically. They choose prisoner fates and
+  vote on allied spoils according to their objectives and public scores; after
+  all participants vote, bots concede disagreements to the first human vote,
+  or to the first participant's vote if all participants are bots. They use
+  eligible battle wards and selected planning cards.
+- Bot plans use the host's normal validation and resolution rules. Stop Sign,
+  Pawn rest, gates, sieges, food, eliminated players, planning deadlines,
+  auctions, and resource limits apply normally. If the host rejects a bot's
+  plan, it reports discarded orders and attempts to commit the valid remainder.
+  Other bot action failures are reported rather than silently ignored.
+- Bots keep protected units and mission prisoners out of voluntary attacks
+  and may move threatened protected mobile units and royals to safer visible squares,
+  weigh conflicting prisoner missions by points while preserving compatible
+  capture and Plotter progress, and send all
+  their besiegers away before the named siege-cancellation unit. They can seek
+  any reachable square in a mission province and raid without breaking
+  Pacifist through a voluntary attack. Mission target weights consider points
+  and urgency; units can split for conflicting personal goals or leave while
+  another unit holds a province or castle. Bishops can approach uninspectable
+  enemies to scout for a named mission target. Bots evaluate visible combat
+  using the battle rules, conservatively estimating hidden units and hill
+  defence, and avoid treating an uninspectable castle garrison as empty. Their
+  own besiegers are considered together when evaluating a siege assault.
+  Mercenaries favor threatened forces, including castle defenders.
+  Bots can propose a trade without seeing the recipient's stockpile,
+  subject to normal exchange validation, and may end alliances that obstruct
+  Homewrecker, Plotter, or keeping other players out of owned territory.
+  Builder bots prefer upgrades that add new progress; a higher-point Builder
+  or Powerful objective can justify spending gold otherwise reserved for
+  Richest. Bots refill endangered provinces and reserve food in purchases and trades,
+  retain Force March cards unless a planned move can use them, consider
+  shortages and surpluses in trades and mercenary bids, split resting
+  stacks and raid scarce resources. Bots refresh their visible state after
+  each Lucky Card and favor vulnerable hostile provinces for sabotage while
+  avoiding immediate rebellions that would invalidate their raid or castle
+  capture targets.
+  These are conservative heuristics, not guarantees of survival or mission
+  completion.
+
 ### Capitals and hordes
 
 - Each active player has one capital tower. Standard starts use the player's
@@ -264,7 +320,8 @@ chess rules.
 - A hill defender gains 25% strength if at least one of its combat units
   remained on the hill throughout the previous round and stays to defend.
   Reinforcements share the defender's bonus; arrivals alone and swap
-  interceptions do not. Terrain strength applies before the odds curve.
+  interceptions do not. Terrain strength contributes to both winner and
+  casualty odds.
 - The authoritative multiplayer snapshot includes terrain and hill occupancy
   history, including when a guest rejoins.
 
@@ -564,8 +621,9 @@ chess rules.
 - The center panel shows the board, planned-move arrows, movement animation,
   collision overlay, merge prompt, and piece tooltip.
 - A collision overlay shows the involved candidate stacks visually.
-- Collision resolution requires **Start Battle** before the weighted roll and
-  **Proceed** after the winner is shown.
+- By default collision resolution requires **Start Battle** before the weighted
+  roll and **Proceed** after the winner is shown. Optional automatic battles wait
+  six seconds before starting and six seconds after all capture choices.
 - The right panel shows the combat log and round number. Hiding the combat log
   removes its entire panel and gives the board more space; showing it again
   preserves all log entries.
@@ -786,16 +844,17 @@ chess rules.
   standard league:
   - Base stack size counts only Pawns, Towers, and Horses.
   - A candidate receives a 20% bonus for every counted unit it has above the
-    strongest opposing candidate's counted stack size. The resulting strength
-    is raised to the 1.35 power before weighted random selection, making stack
-    size more influential while preserving a chance for an underdog.
-  - The base weight receives a 20% win bonus per King and a 10% win bonus per
+    strongest opposing candidate's counted stack size. Winner odds are linear:
+    each candidate's adjusted strength divided by the total adjusted strength.
+    Casualty odds retain a 1.35 strength curve.
+  - The base strength receives a 20% win bonus per King and a 10% win bonus per
     Queen or Bishop. The increase over the previous 10%/5% bonuses affects only
     winner selection; casualty odds retain the previous bonuses.
 - If every candidate contains only Kings, Queens, and Bishops, the battle uses
   the elite league:
   - All units count toward stack size, including Kings.
-  - The 20% stack-size advantage and 1.35 odds curve apply.
+  - The 20% stack-size advantage applies, with winner odds remaining linear;
+    casualty odds retain a 1.35 curve.
   - No King, Queen, or Bishop win bonuses apply.
 - A King, Queen, or Bishop does not count toward standard-league stack size.
 - The survivor is placed at its intended destination.
@@ -809,7 +868,7 @@ chess rules.
 - Every fleeing survivor gains one Routed stack, capped at 3. Each stack gives
   -20% battle strength and +25 percentage points casualty risk, for winners and
   losers alike. A candidate's strength penalty is the average of its units'
-  penalties, applied to raw strength before the 1.35 odds curve. The casualty
+  penalties, applied to raw strength before calculating odds. The casualty
   penalty is added after other modifiers and capped at 100%; Towers stay immune.
 - Routed persists throughout retreat and for 6 playable rounds after re-entry:
   the return round and the next five rounds. Another retreat before expiry adds
@@ -831,7 +890,8 @@ chess rules.
   remains automatic and Towers remain ordinary stationary defenses.
 - The battle winner chooses Execute or Prisoner per captured unit before Proceed.
   Choices in multiplayer belong to that player's authenticated connection; the
-  host still controls Start Battle and Proceed. Pending choices survive reconnect.
+  host controls manual Start Battle and Proceed or runs the automatic countdown.
+  Pending choices survive reconnect.
 - Prisoners preserve unit IDs, names, artwork, and original colors, with chains
   in their current captor's color. The owning stack belongs to the captor.
 - Prisoners only move, unmerge, and transfer on odd rounds. Mixed stacks carrying
@@ -1077,8 +1137,9 @@ chess rules.
   arrows; other players only see a "Locked in" status. A player can unlock a
   locked plan until the last non-eliminated player locks in, at which point the
   round resolves immediately in the usual order (move, merge, battles).
-- Only the room creator can press Start Battle and Proceed; the battle winner
-  can decide captured units' fates from their own battle window.
+- Only the room creator can press Start Battle and Proceed in manual mode; the
+  host runs automatic battle countdowns when enabled. The battle winner can
+  decide captured units' fates from their own battle window.
 - **Leave Siege** is a planned action in both multiplayer and Hotseat.
   It replaces any other plan for that catapult, so the besieging
   stack does nothing else that round, and is applied during the movement phase.
@@ -1193,8 +1254,9 @@ clarification rather than guessing.
 - Weighted probabilities must remain valid when candidates have one unit,
   unequal stack sizes, or equal stack sizes.
 - Random resolution must not produce an undefined survivor.
-- The collision overlay must remain active until Start Battle is pressed, then
-  remain active until Proceed is pressed after the result is shown.
+- The collision overlay remains active until Start Battle and Proceed are
+  pressed, or the corresponding automatic countdowns expire. Capture choices
+  must be completed before the result countdown begins.
 - Every candidate in a collision group must participate in the fight, including
   collisions involving an unselected or already eliminated player only if such
   a candidate can actually exist.

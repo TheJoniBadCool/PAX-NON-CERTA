@@ -95,12 +95,12 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
         const names = entry.contents.map(getUnitName).join(', ');
         const stats = [
             battleStat('♟', entry.stackSize, `Stack ${entry.stackSize} counted units · ${names}`),
-            battleStat('⚔', entry.rawWeight.toFixed(2), `Raw strength ${entry.rawWeight.toFixed(2)} · effective weight ${entry.weight.toFixed(2)}`),
+            battleStat('⚔', entry.rawWeight.toFixed(2), `Raw strength ${entry.rawWeight.toFixed(2)} · winner-selection weight ${entry.weight.toFixed(2)}`),
             entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · +20% per extra counted unit above the strongest opponent`) : '',
             entry.experienceBonus ? battleStat('★', `+${Math.round(entry.experienceBonus * 100)}%`, `XP +${Math.round(entry.experienceBonus * 100)}% · +5% per level`) : '',
             entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
-            entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average of per-unit penalties, applied before the odds curve`) : '',
-            entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% strength before the odds curve`) : '',
+            entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average of per-unit penalties, applied before calculating win and casualty odds`) : '',
+            entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% strength before calculating win and casualty odds`) : '',
             entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
             entry.towerDefenderBonus > 1
                 ? battleStat('♜', `×${entry.towerDefenderBonus}`,
@@ -125,6 +125,7 @@ function renderCaptureChoices() {
     const pending = gameState.pendingCapture;
     container.innerHTML = '';
     btnProceedBattle.disabled = Boolean(pending);
+    if (typeof battleCaptureChoicesUpdated === 'function') battleCaptureChoicesUpdated();
     if (!pending) return;
     const canChoose = !gameState.multiplayer || gameState.turnIndex + 1 === pending.player;
     const heading = document.createElement('div');

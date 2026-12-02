@@ -100,6 +100,11 @@ async function run() {
     assert(!get('private-chat-p2').classList.contains('private-chat-unread'));
     assert(!get('private-chat-p3').classList.contains('private-chat-unread'));
     assert(get('intercept-inbox').classList.contains('hidden'));
+    state.roster[2].bot = true;
+    chat.renderButtons();
+    assert(get('private-chat-p3').classList.contains('hidden'), 'Bot slots do not offer private chat');
+    get('private-chat-p3').handlers.click();
+    assert(get('private-chat').classList.contains('hidden'), 'Bots cannot be opened through a stale chat control');
     context.gameState.multiplayer = false;
     chat.renderButtons();
     assert(get('private-chat-p2').classList.contains('hidden'));

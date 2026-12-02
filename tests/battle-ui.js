@@ -22,7 +22,7 @@ assert((battleCandidatesEl.innerHTML.match(/class="battle-candidate"/g) || []).l
 assert((battleCandidatesEl.innerHTML.match(/class="battle-unit /g) || []).length === 8,
     'Every unit must remain visible');
 assert(battleCandidatesEl.innerHTML.includes('Chance to win 50.0%'), 'Win odds must have an explanatory tooltip');
-assert(battleCandidatesEl.innerHTML.includes('Raw strength 4.00 · effective weight 6.50'),
+assert(battleCandidatesEl.innerHTML.includes('Raw strength 4.00 · winner-selection weight 4.00'),
     'Strength details must remain in a tooltip');
 assert(battleCandidatesEl.innerHTML.includes('An1 · XP +0% · armour +0% · winner casualty 5% · defeated capture 11%'),
     'Each unit must retain its name, bonuses and both casualty chances in a tooltip');

@@ -45,6 +45,7 @@ class GameState {
         this.committed = [false, false, false, false];
         this.planningTimeSeconds = 40;
         this.planningDeadline = null;
+        this.autoBattles = false;
         this.diplomacy = createDiplomacyState();
         this.diplomacyReviewer = null;
         this.resourceTrades = [];

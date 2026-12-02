@@ -159,19 +159,20 @@
                         </div>
                         <div id="battle-candidates" class="battle-candidates"></div>
                         <details class="battle-explanation">
-                            <summary title="Odds use raw strength raised to 1.35: counted stack units, +20% per unit above the strongest opponent, King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but contributes 0.5 base strength; its defence multiplies battle weight by 1.2 (or 2.2/3.2 for upgraded Castles). The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection." aria-label="Battle rules">ⓘ</summary>
+                            <summary title="Win odds are each side's adjusted strength divided by the total: counted stack units, +20% per unit above the strongest opponent, King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but contributes 0.5 base strength; its defence multiplies battle weight by 1.2 (or 2.2/3.2 for upgraded Castles). The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection." aria-label="Battle rules">ⓘ</summary>
                             <div>
-                                Odds use raw strength raised to 1.35: counted stack units, +20% per unit above the strongest opponent,
-                                King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but adds 0.5 base strength; Tower defence multiplies battle weight by ×1.2 (upgraded Castles ×2.2 or ×3.2).
-                                The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds; casualty calculations retain their previous bonuses. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection.
+                                Win odds are each side's adjusted strength divided by total adjusted strength: counted stack units, +20% per unit above the strongest opponent,
+                                King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but adds 0.5 base strength; Tower defence multiplies winner-selection weight by ×1.2 (upgraded Castles ×2.2 or ×3.2).
+                                The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds; casualty calculations retain their previous bonuses and use a 1.35 strength curve. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection.
                                 Defeated lone Queens/Kings use 60%/75% base casualty risk before battle modifiers.
                                 Defeated casualties are captured: the winner chooses Prisoner or Execute. Prisoners never fight or route.
                                 Each retreat adds Routed: -20% strength and +25 percentage points casualty risk,
-                                up to 3 stacks. Strength penalties are averaged across a stack before the odds curve.
+                                up to 3 stacks. Strength penalties are averaged across a stack before calculating win and casualty odds.
                                 Routed lasts 6 playable rounds after return; another retreat refreshes the timer.
                             </div>
                         </details>
                         <div id="clash-result" class="battle-status">Ready</div>
+                        <div id="battle-countdown" class="battle-status hidden" role="timer" aria-live="polite"></div>
                         <div id="battle-lucky-cards" class="battle-lucky-cards hidden"></div>
                         <div id="battle-rolls" class="battle-rolls"></div>
                         <div id="capture-choices" class="capture-choices"></div>
@@ -417,6 +418,7 @@
                         </select>
                     </label>
                     <label><input id="mp-planning-timer-enabled" type="checkbox" checked> Enable planning timer (per player, each round)</label>
+                    <label><input id="mp-auto-battles" type="checkbox"> Automatically start and proceed through battles (6 seconds each)</label>
                     <label class="mp-field" for="mp-planning-time">Planning time
                         <input id="mp-planning-time" type="number" min="1" max="86400" step="1" value="40" required>
                     </label>
@@ -543,6 +545,7 @@
                     </select>
                 </label>
                 <label><input id="planning-timer-enabled" type="checkbox" checked> Enable planning timer (per player, each round)</label>
+                <label><input id="auto-battles" type="checkbox"> Automatically start and proceed through battles (6 seconds each)</label>
                 <label class="mp-field" for="planning-time">Planning time
                     <input id="planning-time" type="number" min="1" max="86400" step="1" value="40" required>
                 </label>
@@ -789,6 +792,8 @@
     <script src="js/rules-guide.js"></script>
     <script src="js/private-chat.js"></script>
     <script src="js/header-toggle.js"></script>
+    <script src="js/bot-observation.js"></script>
+    <script src="js/bot-players.js"></script>
     <script src="js/game.js"></script>
     <script src="js/multiplayer.js"></script>
     <!--

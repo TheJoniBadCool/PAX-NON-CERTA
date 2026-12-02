@@ -34,7 +34,9 @@ const Multiplayer = (() => {
         draftSignature: null,
         interceptPending: false,
         mercenaryTimer: null,
-        interceptUntilRound: 0
+        interceptUntilRound: 0,
+        runningBots: false,
+        botPrepared: [null, null, null, null]
     };
 
     const $ = id => document.getElementById(id);
@@ -182,9 +184,26 @@ const Multiplayer = (() => {
             } else if (!entry) {
                 who.innerText = 'waiting for player…';
             } else {
-                who.innerText = entry.name + (i === 0 ? ' (host)' : '') + (entry.connected ? '' : ' — disconnected');
+                who.innerText = entry.name + (i === 0 ? ' (host)' : entry.bot ? ' (bot)' : '') +
+                    (entry.connected ? '' : ' — disconnected');
             }
             row.append(label, who);
+            if (isHost() && !m.started && i > 0 && i < m.count && (!entry || entry.bot)) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-secondary';
+                button.innerText = entry ? 'Remove bot' : 'Add bot';
+                button.addEventListener('click', () => {
+                    if (m.started || !isHost() || m.slots[i] && !m.slots[i].bot) return;
+                    m.slots[i] = m.slots[i] ? null : {
+                        name: `${PLAYERS[i].colorName} Bot`, bot: true, connected: true, conn: null
+                    };
+                    m.roster = rosterFromSlots();
+                    renderLobby();
+                    broadcastSync();
+                });
+                row.appendChild(button);
+            }
             rosterEl.appendChild(row);
         }
         $('mp-host-options').classList.toggle('hidden', !isHost());
@@ -303,7 +322,7 @@ const Multiplayer = (() => {
     function rosterFromSlots() {
         return m.slots.map((slot, index) => slot ? {
             name: slot.name, connected: slot.connected,
-            userId: index === 0 ? m.peer.userId : slot.token
+            bot: Boolean(slot.bot), userId: index === 0 ? m.peer.userId : slot.token || null
         } : null);
     }
 
@@ -411,7 +430,7 @@ const Multiplayer = (() => {
                 send(conn, { type: 'notice', text: 'Allied decision rejected: the decision or participants have changed.' });
             }
             renderAlliedSpoils();
-            syncNow();
+            syncAlliedState();
         } else if (message.type === 'rename') {
             const name = cleanName(message.name, PLAYERS[index].colorName);
             m.slots[index].name = name;
@@ -646,6 +665,7 @@ const Multiplayer = (() => {
         gameState.startingArmy = $('mp-starting-army').value;
         gameState.startingProvinceCount = Number($('mp-starting-province-count').value);
         gameState.planningTimeSeconds = planningTime;
+        gameState.autoBattles = $('mp-auto-battles').checked;
         m.started = true;
         m.gameId++;
         m.interceptPending = false;
@@ -658,12 +678,34 @@ const Multiplayer = (() => {
             $('mp-setup-mode').value, gameState.startingArmy);
         gameState.turnIndex = m.myIndex;
         hideAllModals();
+        if (gameState.phase === 'STARTING_POSITION') chooseBotStartingProvinces();
         renderStartingPositionSelection();
         btnGameOverRestart.classList.remove('hidden');
         updatePlayerCards();
         renderBoard();
         hintTextEl.innerText = 'Plan your moves, then press Commit Plans. The round resolves when everyone has committed.';
         syncNow();
+        checkAllCommitted();
+    }
+
+    function chooseBotStartingProvinces() {
+        for (let index = 0; index < m.count; index++) {
+            if (!m.slots[index]?.bot || gameState.startingConfirmed[index]) continue;
+            while (!hasRequiredStartingProvinces(index)) {
+                const claimed = gameState.activePlayers.flatMap((active, player) =>
+                    active ? getStartingProvinceChoices(player) : []);
+                const available = Array.from({ length: 16 }, (_, province) => province)
+                    .filter(province => !claimed.includes(province));
+                available.sort((a, b) => getProvinceResources(gameState.provinceResources, b).length -
+                    getProvinceResources(gameState.provinceResources, a).length);
+                if (!available.length) throw new Error('No unclaimed starting province remains for a bot.');
+                const error = chooseStartingProvince(index, available[0]);
+                if (error) throw new Error(`Bot starting position: ${error}`);
+            }
+            const error = confirmStartingProvince(index);
+            if (error) throw new Error(`Bot starting position: ${error}`);
+        }
+        if (allStartingProvincesConfirmed()) finishStartingPositionSelection();
     }
 
     function handleStartingPosition(index, confirming, province) {
@@ -721,6 +763,7 @@ const Multiplayer = (() => {
             refreshControls();
             return;
         }
+        if (!runBots(true)) return;
         gameState.eliminated.forEach((eliminated, index) => {
             if (!eliminated) {
                 if (!gameState.committed[index]) finalizeMovementPaths(index + 1);
@@ -741,6 +784,16 @@ const Multiplayer = (() => {
     }
 
     function checkAllCommitted() {
+        if (!isHost() || !m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
+        if (m.interceptPending) return;
+        if (!m.runningBots) {
+            if (!runBots(PlanningTimer.expired())) return;
+            if (m.slots.some(slot => slot?.bot)) {
+                updatePlayerCards();
+                renderBoard();
+                syncNow();
+            }
+        }
         if (m.interceptPending || gameState.mercenaryAuction ||
             gameState.mercenaryContracts?.some(contract => contract.pendingPlacement)) return;
         if (gameState.phase === 'RESOLVING') return;
@@ -752,6 +805,343 @@ const Multiplayer = (() => {
             console.error(error);
             toast('Resolution error — see console.');
         });
+    }
+
+    function runBots(expired) {
+        if (m.runningBots || !m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return true;
+        m.runningBots = true;
+        try {
+            const bots = m.slots.flatMap((slot, index) =>
+                slot?.bot && !gameState.eliminated[index] ? [index] : []);
+            if (!bots.length) return true;
+            if (gameState.mercenaryAuction) {
+                runBotAuction(bots);
+                if (gameState.mercenaryAuction) return true;
+            }
+            for (const index of bots) {
+                const contract = gameState.mercenaryContracts?.find(entry =>
+                    entry.player === index + 1 && entry.pendingPlacement);
+                if (contract) {
+                    const targets = getMercenaryTargets(index + 1);
+                    if (targets.length) {
+                        const target = BotPlayers.mercenaryTarget(getBotObservation(index + 1),
+                            targets.map(entry => entry.piece.id));
+                        if (!target) throw new Error('Bot has no visible eligible mercenary placement.');
+                        const error = placeMercenary(index + 1, contract.companyId, target);
+                        if (error) throw new Error(`Bot mercenary placement: ${error}`);
+                    } else reconcileMercenaryPlacements();
+                }
+            }
+            if (!expired) for (const index of bots) {
+                for (const pair of getPendingAllianceRequests(index)) {
+                    const error = applyDiplomacyAction(index, pair.requestedBy,
+                        BotPlayers.wantsAlliance(getBotObservation(index + 1), pair.requestedBy + 1)
+                            ? 'accept' : 'decline');
+                    if (error) throw new Error(`Bot alliance response: ${error}`);
+                }
+                for (const trade of [...getPendingResourceTrades(index)]) {
+                    let error = applyResourceTradeAction(index, trade.from,
+                        BotPlayers.acceptsTrade(getBotObservation(index + 1), trade)
+                            ? 'accept' : 'decline', null, trade.id);
+                    if (error) error = applyResourceTradeAction(index, trade.from, 'decline', null, trade.id);
+                    if (error) throw new Error(`Bot exchange response: ${error}`);
+                }
+            }
+            if (!expired) for (const index of bots) {
+                if (gameState.committed[index] ||
+                    m.botPrepared[index]?.gameId === m.gameId &&
+                    m.botPrepared[index].round === gameState.round) continue;
+                botUseCards(index + 1);
+                botEconomy(index + 1);
+                m.botPrepared[index] = { gameId: m.gameId, round: gameState.round };
+            }
+            const humansReady = m.slots.every((slot, index) =>
+                !slot || slot.bot || gameState.eliminated[index] || gameState.committed[index]);
+            if (!expired && !humansReady) return true;
+            for (const index of bots) {
+                if (gameState.committed[index]) continue;
+                if (!expired) {
+                    if (botStartMercenary(index + 1)) {
+                        refreshMercenaryAuction();
+                        return true;
+                    }
+                    botInitiateDiplomacy(index + 1);
+                    botInitiateTrade(index + 1);
+                }
+                const view = getBotObservation(index + 1);
+                const proposed = BotPlayers.plan(view);
+                let plan = sanitizePlan(index, proposed);
+                if (!plan) {
+                    if (!Array.isArray(proposed)) throw new Error(`Bot ${index + 1} returned a non-array plan.`);
+                    let accepted = [];
+                    for (const order of proposed.slice(0, 64)) {
+                        const next = [...accepted, order];
+                        if (sanitizePlan(index, next)) accepted = next;
+                    }
+                    plan = sanitizePlan(index, accepted);
+                    if (!plan) throw new Error(`Bot ${index + 1} could not recover its plan.`);
+                    const message = `Bot ${index + 1} discarded ${proposed.length - accepted.length} invalid or conflicting orders.`;
+                    console.warn(message, proposed);
+                    logAction(message);
+                    toast(message);
+                }
+                spendForceMarchPlan(index + 1, plan);
+                gameState.plans[index] = plan;
+                finalizeMovementPaths(index + 1);
+                gameState.committed[index] = true;
+            }
+            return true;
+        } catch (error) {
+            console.error('Bot action failed:', error);
+            toast(`Bot action failed: ${error.message}`);
+            return false;
+        } finally {
+            m.runningBots = false;
+        }
+    }
+
+    function botEconomy(player) {
+        const view = getBotObservation(player);
+        const hungry = view.provinceFood.flatMap((food, province) =>
+            view.provinceFoodOwners[province] === player && food <= 2 ? [province] : [])
+            .sort((a, b) => view.provinceFood[a] - view.provinceFood[b]);
+        for (const province of hungry) {
+            let food = view.provinceFood[province];
+            while (food <= 2 && canRefillProvinceFood(player, province)) {
+                if (!refillProvinceFood(player, province)) {
+                    throw new Error(`Bot could not refill province ${province + 1}.`);
+                }
+                food++;
+            }
+        }
+        const updated = getBotObservation(player);
+        const own = updated.board.flat(2).filter(piece => piece.player === player);
+        const castles = own.flatMap(piece => piece.contents.filter(unit => unit.type === 'r'));
+        const builder = view.objectives.some(objective => objective.kind === 'builder');
+        const purchases = [];
+        if (builder) {
+            if ((view.builderProgress?.castles.length || 0) < 3) {
+                castles.filter(unit => !view.builderProgress?.castles.includes(unit.castleId || unit.id))
+                    .forEach(unit => purchases.push(['castle', unit.id]));
+            }
+            if ((view.builderProgress?.resources.length || 0) < 3) {
+                view.provinceResources.forEach((_, province) => {
+                    if (view.provinceOwners[province] !== player) return;
+                    getProvinceResources(view.provinceResources, province).forEach((resource, index) => {
+                        const id = `${province}:${index}`;
+                        if (!view.builderProgress?.resources.includes(id)) purchases.push(['resource', id]);
+                    });
+                });
+            }
+        }
+        castles.forEach(unit => {
+            purchases.push(['castle', unit.id], ['pawn', `castle:${unit.id}`], ['horse', `castle:${unit.id}`]);
+        });
+        getFreeUpgradeTargets(player).filter(target => target.action === 'armour')
+            .forEach(target => purchases.push(['armour', target.unit.id]));
+        view.provinceResources.forEach((_, province) => {
+            if (view.provinceOwners[province] !== player) return;
+            getProvinceResources(view.provinceResources, province).forEach((resource, index) => {
+                if (!resource.productionUpgraded) purchases.push(['resource', `${province}:${index}`]);
+            });
+        });
+        if (view.luckyCards.length < 3) purchases.push(['lucky', null]);
+        purchases.sort((a, b) => BotPlayers.purchasePriority(updated, b[0], b[1]) -
+            BotPlayers.purchasePriority(updated, a[0], a[1]));
+        for (const [action, target] of purchases) {
+            if (BotPlayers.purchaseAllowed(updated, RESOURCE_PURCHASE_COSTS[action], action) &&
+                canPurchaseResourceAction(player, action, target)) {
+                if (!purchaseResourceAction(player, action, target)) throw new Error('Bot purchase failed.');
+                break;
+            }
+        }
+    }
+
+    function botStartMercenary(player) {
+        const view = getBotObservation(player);
+        const company = MERCENARY_COMPANIES.find(entry =>
+            BotPlayers.mercenaryBidLimit(view, entry) >= 0 && canStartMercenaryPurchase(player, entry));
+        if (!company) return false;
+        const error = startMercenaryPurchase(player, company.id);
+        if (error) throw new Error(`Bot mercenary purchase: ${error}`);
+        return true;
+    }
+
+    function botInitiateDiplomacy(player) {
+        const view = getBotObservation(player);
+        const hostileKinds = ['attack-player', 'attack-unit', 'kill-unit', 'capture-unit',
+            'kill-royal', 'hold-prisoner', 'capture-castle', 'raid', 'raid-three', 'raid-count'];
+        const hostileTargets = [
+            ...(view.missions?.missions || []).filter(mission =>
+                mission.status === 'active' && hostileKinds.includes(mission.kind))
+                .map(mission => mission.targetPlayer),
+            ...view.objectives.filter(objective =>
+                ['homewrecker', 'plotter'].includes(objective.kind) && !objective.completed)
+                .map(objective => objective.targetPlayer),
+            ...PLAYERS.filter(other => other.id !== player &&
+                BotPlayers.keepEnemiesOutThreat(view, other.id)).map(other => other.id)
+        ];
+        const hostile = hostileTargets.find(targetPlayer =>
+            targetPlayer && view.diplomacy.some(pair =>
+                pair.status === 'allied' && pair.changedRound !== view.round &&
+                pair.players.includes(player - 1) && pair.players.includes(targetPlayer - 1)) &&
+            !(view.missions?.missions || []).some(other => other.status === 'active' &&
+                ['avoid-player', 'no-attack-player'].includes(other.kind) &&
+                other.targetPlayer === targetPlayer) &&
+            !view.objectives.some(objective => objective.kind === 'pacifist' && !objective.attackedPlayer));
+        if (hostile) {
+            const error = applyDiplomacyAction(player - 1, hostile - 1, 'war');
+            if (error) throw new Error(`Bot declaration of war: ${error}`);
+            return;
+        }
+        const peaceful = view.objectives.some(objective => objective.kind === 'pacifist' &&
+            !objective.attackedPlayer);
+        const avoids = (view.missions?.missions || []).filter(mission =>
+            mission.status === 'active' && ['avoid-player', 'no-attack-player'].includes(mission.kind));
+        const captors = (view.missions?.missions || []).filter(mission =>
+            mission.status === 'active' && mission.kind === 'free-prisoner');
+        if (!peaceful && !avoids.length && !captors.length) return;
+        const target = PLAYERS.find(other => other.id !== player &&
+            view.activePlayers[other.id - 1] && !view.eliminated[other.id - 1] &&
+            (peaceful || avoids.some(mission => mission.targetPlayer === other.id) ||
+                captors.some(mission => mission.targetPlayer === other.id)) &&
+            BotPlayers.wantsAlliance(view, other.id) &&
+            view.diplomacy.some(pair => pair.players.includes(player - 1) &&
+                pair.players.includes(other.id - 1) && pair.status === 'war' &&
+                pair.requestedBy === null && pair.changedRound !== view.round));
+        if (!target) return;
+        let error = applyDiplomacyAction(player - 1, target.id - 1, 'request');
+        if (error) throw new Error(`Bot alliance request: ${error}`);
+        if (m.slots[target.id - 1]?.bot) {
+            const otherView = getBotObservation(target.id);
+            error = applyDiplomacyAction(target.id - 1, player - 1,
+                BotPlayers.wantsAlliance(otherView, player) ? 'accept' : 'decline');
+            if (error) throw new Error(`Bot alliance response: ${error}`);
+        }
+    }
+
+    function botInitiateTrade(player) {
+        const view = getBotObservation(player);
+        const terms = BotPlayers.tradeProposal(view);
+        if (!terms) return;
+        const requested = Object.keys(terms.receive)[0];
+        const target = PLAYERS.find(other => other.id !== player &&
+            view.activePlayers[other.id - 1] && !view.eliminated[other.id - 1] &&
+            (view.resources[other.id - 1] === null ||
+                (view.resources[other.id - 1]?.[requested] || 0) >= terms.receive[requested]) &&
+            !getPendingResourceTrades().some(trade =>
+                [trade.from, trade.to].includes(player - 1) &&
+                [trade.from, trade.to].includes(other.id - 1)));
+        if (!target) return;
+        const error = applyResourceTradeAction(player - 1, target.id - 1, 'propose', terms);
+        if (error) {
+            console.warn(`Bot exchange proposal not made: ${error}`);
+            return;
+        }
+        if (m.slots[target.id - 1]?.bot) {
+            const trade = getPendingResourceTrades(target.id - 1)
+                .find(entry => entry.from === player - 1);
+            const otherView = getBotObservation(target.id);
+            const response = applyResourceTradeAction(target.id - 1, player - 1,
+                BotPlayers.acceptsTrade(otherView, trade) ? 'accept' : 'decline', null, trade.id);
+            if (response) throw new Error(`Bot exchange response: ${response}`);
+        }
+    }
+
+    function botUseCards(player) {
+        const cards = getBotObservation(player).luckyCards;
+        for (const card of cards) {
+            const view = getBotObservation(player);
+            const opponents = PLAYERS.filter(other => other.id !== player &&
+                view.activePlayers[other.id - 1] && !view.eliminated[other.id - 1] &&
+                !view.diplomacy.some(pair => pair.status === 'allied' &&
+                    pair.players.includes(player - 1) && pair.players.includes(other.id - 1)));
+            opponents.sort((a, b) => view.scores[b.id - 1] - view.scores[a.id - 1]);
+            const preferred = opponents[0]?.id;
+            let target;
+            let use = true;
+            if (card.type === 'harvest') {
+                use = view.provinceFood.some((food, province) =>
+                    view.provinceFoodOwners[province] === player && food <= 3);
+            } else if (card.type === 'free-upgrade') {
+                const value = target => BotPlayers.purchasePriority(view, target.action, target.unit.id);
+                const choice = getFreeUpgradeTargets(player).sort((a, b) => value(b) - value(a))[0];
+                use = Boolean(choice);
+                if (choice) target = `${choice.action}:${choice.unit.id}`;
+            } else if (card.type === 'rally-home') {
+                target = view.retreating.find(entry => entry.reentryRound > view.round)?.id;
+                use = Boolean(target);
+            } else if (card.type === 'prisoner-release') {
+                use = getPrisonerReleaseTargets(player).length > 0;
+            } else if (card.type === 'harass') {
+                target = view.board.flat(2).find(piece =>
+                    opponents.some(other => other.id === piece.player) && piece.type !== 'r')?.id;
+                use = Boolean(target);
+            } else if (card.type === 'force-march') {
+                target = BotPlayers.forceMarchTarget(view,
+                    getForceMarchTargets(player).map(entry => entry.piece.id));
+                use = Boolean(target);
+            } else if (['burglar', 'immobilize', 'expose-ambition', 'steal-mission-plans'].includes(card.type)) {
+                target = preferred;
+                use = Boolean(target);
+            } else if (card.type === 'steal') {
+                const stock = view.resources[player - 1];
+                target = RESOURCE_TYPES.reduce((best, resource) =>
+                    (stock[resource.key] || 0) < (stock[best] || 0) ? resource.key : best,
+                RESOURCE_TYPES[0].key);
+                use = Boolean(getResourceHolderForPlayer(player)) &&
+                    !view.diplomacy.some(pair => pair.status === 'allied' &&
+                        pair.players.includes(player - 1));
+            } else if (card.type === 'sabotage') {
+                target = BotPlayers.sabotageTarget(view);
+                use = target !== null;
+            } else if (card.type === 'rebel-pawn') {
+                const choice = view.board.flatMap((row, r) => row.flatMap((square, c) =>
+                    view.visibility[r][c] && view.biomes[r][c] !== 'forest' &&
+                    view.biomes[r][c] !== 'mountain' && !square.length
+                        ? [[r, c]] : [])).find(([r, c]) => {
+                    const province = Math.floor(r * 4 / view.boardSize) * 4 +
+                        Math.floor(c * 4 / view.boardSize);
+                    return opponents.some(other => other.id === view.provinceOwners[province]);
+                });
+                target = choice && `${choice[0]}:${choice[1]}`;
+                use = Boolean(target);
+            } else {
+                use = false;
+            }
+            if (!use) continue;
+            const error = useLuckyCard(player, card.id, target);
+            if (error) console.warn(`Bot retained ${card.type}: ${error}`);
+        }
+    }
+
+    function runBotAuction(bots) {
+        let auction = gameState.mercenaryAuction;
+        if (!auction) return;
+        const company = MERCENARY_COMPANIES.find(entry => entry.id === auction.companyId);
+        let acted;
+        do {
+            acted = false;
+            for (const index of bots) {
+                auction = gameState.mercenaryAuction;
+                if (!auction) break;
+                let action = null;
+                if (auction.stage === 'invitation' && auction.responses[index] === 'pending') {
+                    action = BotPlayers.mercenaryBidLimit(getBotObservation(index + 1), company) >= 0 &&
+                        canEmployMercenary(index + 1, company) ? 'accept' : 'decline';
+                } else if (auction.stage === 'bidding' && auction.responses[index] === 'accepted' &&
+                    auction.leader !== index + 1) {
+                    action = auction.nextBid <= BotPlayers.mercenaryBidLimit(getBotObservation(index + 1), company) &&
+                        canEmployMercenary(index + 1, company, auction.nextBid)
+                        ? 'bid' : 'leave';
+                }
+                if (!action) continue;
+                const error = applyMercenaryAuctionAction(index + 1, auction.id, action, Date.now(),
+                    action === 'bid' ? auction.nextBid : null);
+                if (error) throw new Error(`Bot auction action: ${error}`);
+                acted = true;
+            }
+        } while (acted && gameState.mercenaryAuction);
     }
 
     function forceSkipDisconnected() {
@@ -874,6 +1264,7 @@ const Multiplayer = (() => {
         hintTextEl.innerText = 'New round! Plan your moves, then press Commit Plans.';
         updatePlayerCards();
         renderBoard();
+        checkAllCommitted();
     }
 
     function onGameOver() {
@@ -955,6 +1346,7 @@ const Multiplayer = (() => {
                 showResourcesToOthers: gameState.showResourcesToOthers,
                 resourceProductionInterval: gameState.resourceProductionInterval,
                 planningTimeSeconds: gameState.planningTimeSeconds,
+                autoBattles: gameState.autoBattles,
                 planningDeadline: gameState.planningDeadline,
                 mercenaryAuction: gameState.mercenaryAuction,
                 mercenaryContracts: gameState.mercenaryContracts,
@@ -1062,6 +1454,7 @@ const Multiplayer = (() => {
             visible: !clashOverlay.classList.contains('hidden'),
             candidates: battleCandidatesEl.innerHTML,
             result: clashResult.innerText,
+            countdown: $('battle-countdown').innerText,
             color: clashResult.style.color,
             rolls: battleRollsEl.innerHTML,
             target: battleTargetSquare,
@@ -1278,6 +1671,7 @@ const Multiplayer = (() => {
             resourceProductionInterval: game.resourceProductionInterval ?? 1,
             planningTimeSeconds: game.planningTimeSeconds ?? 0,
             planningDeadline: game.planningDeadline ?? null,
+            autoBattles: Boolean(game.autoBattles),
             mercenaryAuction: game.mercenaryAuction || null,
             mercenaryContracts: game.mercenaryContracts || [],
             mercenaryPlanRevisions: game.mercenaryPlanRevisions || [0, 0, 0, 0],
@@ -1373,7 +1767,10 @@ const Multiplayer = (() => {
         renderBattleLuckyCards(null, message.battleId, message.cardOptions || [],
             message.battleId ? [m.myIndex + 1] : []);
         battleCandidatesEl.innerHTML = message.candidates;
-        clashResult.innerText = message.result === 'Ready' ? 'Ready — the host starts the battle' : message.result;
+        clashResult.innerText = message.result === 'Ready' && !message.countdown
+            ? 'Ready — the host starts the battle' : message.result;
+        $('battle-countdown').innerText = message.countdown || '';
+        $('battle-countdown').classList.toggle('hidden', !message.countdown);
         clashResult.style.color = message.color;
         battleRollsEl.innerHTML = message.rolls;
         btnStartBattle.classList.add('hidden');
@@ -1502,6 +1899,7 @@ const Multiplayer = (() => {
         m.mercenaryTimer = null;
         if (!m.started || !isHost()) return;
         advanceMercenaryAuction();
+        runBots(false);
         if (gameState.mercenaryAuction) {
             m.mercenaryTimer = setTimeout(refreshMercenaryAuction,
                 Math.max(0, gameState.mercenaryAuction.deadline - Date.now()));
@@ -1672,6 +2070,58 @@ const Multiplayer = (() => {
 
     function getRosterEntry(index) {
         return m.roster[index];
+    }
+
+    function decideBotCaptures() {
+        const pending = gameState.pendingCapture;
+        if (!isHost() || !pending || !m.slots[pending.player - 1]?.bot) return;
+        const view = getBotObservation(pending.player);
+        for (const unit of [...pending.contents]) {
+            if (!decideCapture(pending.player, pending.id, unit.id, BotPlayers.captureFate(view, unit))) {
+                throw new Error(`Bot could not decide the fate of ${unit.id}.`);
+            }
+        }
+    }
+
+    function useBotBattleCards(id) {
+        if (!isHost() || !m.started || !gameState.pendingBattle) return;
+        for (const option of getBattleLuckyCardOptions(gameState.pendingBattle.group)) {
+            if (!m.slots[option.player - 1]?.bot) continue;
+            if (!getBattleLuckyCardOptions(gameState.pendingBattle.group).some(current =>
+                current.player === option.player && current.cardType === option.cardType)) continue;
+            const card = gameState.luckyCards[option.player - 1].find(entry => entry.type === option.cardType);
+            if (!card || !BotPlayers.useBattleCard(getBotObservation(option.player),
+                gameState.pendingBattle.group)) continue;
+            const error = useBattleLuckyCard(option.player, card.id, id);
+            if (error) throw new Error(`Bot battle card: ${error}`);
+        }
+    }
+
+    function syncAlliedState() {
+        if (isHost() && m.started && gameState.pendingSpoils) {
+            const pending = gameState.pendingSpoils;
+            for (const player of pending.participants) {
+                if (!gameState.pendingSpoils || !m.slots[player - 1]?.bot ||
+                    pending.choices[player]) continue;
+                const target = BotPlayers.spoilsChoice(getBotObservation(player), pending);
+                if (!decideAlliedSpoils(player, pending.id, 'choose', target)) {
+                    throw new Error(`Bot ${player} could not vote on allied spoils.`);
+                }
+            }
+            if (gameState.pendingSpoils && pending.participants.every(player => pending.choices[player]) &&
+                new Set(pending.participants.map(player => pending.choices[player])).size > 1) {
+                const human = pending.participants.find(player => !m.slots[player - 1]?.bot);
+                const target = pending.choices[human || pending.participants[0]];
+                for (const player of pending.participants) {
+                    if (!gameState.pendingSpoils || !m.slots[player - 1]?.bot ||
+                        pending.choices[player] === target) continue;
+                    if (!decideAlliedSpoils(player, pending.id, 'choose', target)) {
+                        throw new Error(`Bot ${player} could not reconsider allied spoils.`);
+                    }
+                }
+            }
+        }
+        syncNow();
     }
 
     function renameMyPlayer(value) {
@@ -1857,7 +2307,9 @@ const Multiplayer = (() => {
         requestCaptureDecision,
         requestDiplomacy,
         requestResourceTrade,
-        syncAlliedState: syncNow,
+        syncAlliedState,
+        decideBotCaptures,
+        useBotBattleCards,
         requestAlliedSpoils: (id, action, target) => {
             if (!m.conn || !m.conn.open) {
                 toast('Not connected to the host. Allied decision was not sent.');

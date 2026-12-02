@@ -44,6 +44,69 @@
         const battleRollsEl = document.getElementById('battle-rolls');
         const btnStartBattle = document.getElementById('btn-start-battle');
         const btnProceedBattle = document.getElementById('btn-proceed-battle');
+        const battleCountdown = document.getElementById('battle-countdown');
+        let battleCountdownTimeout = null;
+        let battleCountdownStage = null;
+        let battleResolutionTimeout = null;
+
+        function stopBattleCountdown() {
+            clearTimeout(battleCountdownTimeout);
+            battleCountdownTimeout = null;
+            battleCountdownStage = null;
+            battleCountdown.classList.add('hidden');
+            battleCountdown.innerText = '';
+        }
+
+        function cancelBattleProgress() {
+            stopBattleCountdown();
+            clearTimeout(battleResolutionTimeout);
+            battleResolutionTimeout = null;
+            btnStartBattle.onclick = null;
+            btnProceedBattle.onclick = null;
+        }
+
+        function runBattleCountdown(stage, action) {
+            stopBattleCountdown();
+            battleCountdownStage = stage;
+            battleCountdown.classList.remove('hidden');
+            const deadline = Date.now() + 6000;
+            const tick = () => {
+                const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+                battleCountdown.innerText = stage === 'start'
+                    ? `Battle starts in ${remaining}s` : `Continuing in ${remaining}s`;
+                if (!remaining) {
+                    stopBattleCountdown();
+                    action();
+                    return;
+                }
+                battleCountdownTimeout = setTimeout(tick, Math.min(1000, deadline - Date.now()));
+            };
+            tick();
+        }
+
+        function prepareAutomaticBattle() {
+            if (!gameState.autoBattles) return;
+            btnStartBattle.classList.add('hidden');
+            runBattleCountdown('start', () => btnStartBattle.onclick());
+        }
+
+        function prepareAutomaticProceed() {
+            if (!gameState.autoBattles) return;
+            btnProceedBattle.classList.add('hidden');
+            stopBattleCountdown();
+            battleCountdownStage = 'capture';
+            battleCaptureChoicesUpdated();
+        }
+
+        function battleCaptureChoicesUpdated() {
+            if (battleCountdownStage !== 'capture') return;
+            if (gameState.pendingCapture) {
+                battleCountdown.innerText = 'Waiting for capture decisions';
+                battleCountdown.classList.remove('hidden');
+                return;
+            }
+            runBattleCountdown('proceed', () => btnProceedBattle.onclick());
+        }
         const mergePrompt = document.getElementById('merge-prompt');
         const mergePromptText = document.getElementById('merge-prompt-text');
         const btnMergeConfirm = document.getElementById('btn-merge-confirm');
@@ -446,6 +509,7 @@
 
         function startNewGame(selectedPlayers, customBoard = null, boardSize = gameState.boardSize, seed = null,
             customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy) {
+            cancelBattleProgress();
             PlanningTimer.stop();
             gameState.mercenaryContracts = [];
             gameState.mercenaryAuction = null;
@@ -694,6 +758,7 @@
         }
 
         function showPlayerSelection() {
+            cancelBattleProgress();
             PlanningTimer.stop();
             playerSelectionError.innerText = '';
             document.getElementById('board-size').value = String(gameState.boardSize);
@@ -2104,7 +2169,8 @@
                     btnStartBattle.classList.add('hidden');
                     clashResult.innerText = "Fighting...";
 
-                    setTimeout(() => {
+                    battleResolutionTimeout = setTimeout(() => {
+                        battleResolutionTimeout = null;
                         activeCandidateData = getBattleCandidateData(group);
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
@@ -2285,6 +2351,7 @@
                         ).join(' vs ');
                         logAction(`⚔️ <b>COLLISION RESULT</b> (${candDesc}): <b>P${survivor.player} (${survivorPlayer.name})</b> survived · 💀 ${casualtyCount} casualties · ⛓ ${capturedUnits.length} captured · ↩️ ${retreatCount} retreating.`);
                         btnProceedBattle.classList.remove('hidden');
+                        prepareAutomaticProceed();
                     }, captureOnly ? 0 : 1000);
                 };
 
@@ -2309,7 +2376,8 @@
                     closeBattleLuckyCardWindow(battleId);
                     resolve();
                 };
-                if (captureOnly) btnStartBattle.onclick();
+                if (gameState.autoBattles) prepareAutomaticBattle();
+                else if (captureOnly) btnStartBattle.onclick();
             });
         }
 
@@ -2343,7 +2411,8 @@
                     btnStartBattle.onclick = null;
                     btnStartBattle.classList.add('hidden');
                     clashResult.innerText = "Fighting...";
-                    setTimeout(() => {
+                    battleResolutionTimeout = setTimeout(() => {
+                        battleResolutionTimeout = null;
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
                         let survivorIdx = activeCandidateData.length - 1;
@@ -2453,6 +2522,7 @@
                         logAction(`⚔️ <b>SALLY OUT</b> at ${coordsToNotation(...group.targetSquare)}: ` +
                             `<b>P${survivor.player} (${winnerPlayer.name})</b> won · 💀 ${casualtyCount} casualties.`);
                         btnProceedBattle.classList.remove('hidden');
+                        prepareAutomaticProceed();
                     }, captureOnly ? 0 : 1000);
                 };
 
@@ -2467,7 +2537,8 @@
                     syncSieges();
                     resolve();
                 };
-                if (captureOnly) btnStartBattle.onclick();
+                if (gameState.autoBattles) prepareAutomaticBattle();
+                else if (captureOnly) btnStartBattle.onclick();
             });
         }
 
@@ -2513,6 +2584,7 @@
             const planningTime = PlanningTimer.readSettings();
             if (planningTime === null) return;
             gameState.planningTimeSeconds = planningTime;
+            gameState.autoBattles = document.getElementById('auto-battles').checked;
             const selectedPlayers = getSelectedHotseatPlayers();
             if (selectedPlayers.filter(Boolean).length < 2) {
                 playerSelectionError.innerText = 'Select at least two players to start.';

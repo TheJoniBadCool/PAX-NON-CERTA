@@ -83,8 +83,8 @@ function getBattleCandidateData(group) {
             towerDefender,
             towerDefenderBonus,
             rawWeight,
-            casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_ODDS_CURVE) * towerDefenderBonus,
-            weight: Math.pow(rawWeight, BATTLE_ODDS_CURVE) * towerDefenderBonus,
+            casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_CASUALTY_ODDS_CURVE) * towerDefenderBonus,
+            weight: rawWeight * towerDefenderBonus,
             sizeBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps
         };
     });
@@ -134,6 +134,8 @@ function getBattleLuckyCardOptions(group) {
 function openBattleLuckyCardWindow(group) {
     const id = `battle-${gameState.round}-${nextBattleCardWindowId++}`;
     gameState.pendingBattle = { id, group, started: false };
+    if (gameState.multiplayer && typeof Multiplayer !== 'undefined' &&
+        typeof Multiplayer.useBotBattleCards === 'function') Multiplayer.useBotBattleCards(id);
     renderBattleLuckyCards(group, id);
     return id;
 }

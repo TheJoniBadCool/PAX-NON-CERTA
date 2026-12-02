@@ -136,8 +136,10 @@ function fightAlliedSides(sides, square) {
                     leader: group.candidates[winner].player
                 });
             };
+            prepareAutomaticProceed();
         };
-        if (captureOnly) btnStartBattle.onclick();
+        if (gameState.autoBattles) prepareAutomaticBattle();
+        else if (captureOnly) btnStartBattle.onclick();
     });
 }
 
@@ -358,6 +360,7 @@ async function resolveAlliedEncounter(group) {
                 clashOverlay.classList.add('hidden');
                 resolve();
             };
+            prepareAutomaticProceed();
         });
     }
     for (const army of armies) {

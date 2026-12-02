@@ -70,8 +70,19 @@ close(api.casualtyChance(pawn, 0, true, false), 0.275);
 const enemy = candidate([api.createUnit(2, 'p', 'enemy')], 2);
 let data = api.getBattleCandidateData({ candidates: [candidate([routedPawn]), enemy] });
 close(data[0].rawWeight, 0.8);
-close(data[0].weight, Math.pow(0.8, 1.35));
-close(data[0].probability, Math.pow(0.8, 1.35) / (Math.pow(0.8, 1.35) + 1));
+close(data[0].weight, 0.8);
+close(data[0].probability, 0.8 / 1.8);
+close(data[0].casualtyWeight, Math.pow(0.8, 1.35));
+const linearHost = candidate([unit('p', 'linear-pawn'), unit('k', 'linear-king'), unit('q', 'linear-queen')]);
+linearHost.contents[0].experience = 2;
+linearHost.contents[0].armour = 1;
+const linearYellow = candidate([unit('p', 'linear-yellow')], 2);
+linearYellow.contents[0].experience = 2;
+data = api.getBattleCandidateData({ candidates: [linearHost, linearYellow] });
+close(data[0].rawWeight, 1.45);
+close(data[1].rawWeight, 1.10);
+close(data[0].probability, 1.45 / (1.45 + 1.10));
+close(data[1].probability, 1.10 / (1.45 + 1.10));
 const battlePawn = unit('p', 'battle-pawn');
 const kingData = api.getBattleCandidateData({
     candidates: [candidate([battlePawn, unit('k', 'battle-king')]), enemy]
@@ -98,9 +109,11 @@ const towerGarrison = {
 };
 const towerBattle = () => api.getBattleCandidateData({ candidates: [attackingPawns, towerGarrison] });
 let towerData = towerBattle();
-close(towerData[0].probability, Math.pow(2, 1.35) / (Math.pow(2, 1.35) + Math.pow(1.5, 1.35) * 1.2));
-assert.ok(Math.abs(towerData[0].probability - 0.55) < 0.005, 'Two Pawns should have about 55% odds against an unupgraded Tower and Pawn');
-close(towerData[0].casualtyProbability, towerData[0].probability);
+close(towerData[0].probability, 2 / (2 + 1.5 * 1.2));
+assert.ok(Math.abs(towerData[0].probability - (2 / 3.8)) < 1e-10,
+    'Two Pawns should have about 52.6% win odds against an unupgraded Tower and Pawn');
+close(towerData[0].casualtyProbability, Math.pow(2, 1.35) /
+    (Math.pow(2, 1.35) + Math.pow(1.5, 1.35) * 1.2));
 assert.equal(towerData[1].stackSize, 2, 'The Tower still counts fully for stack size advantage');
 close(towerData[1].rawWeight, 1.5);
 const unfortified = api.getBattleCandidateData({

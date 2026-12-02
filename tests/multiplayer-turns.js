@@ -17,6 +17,7 @@ function element() {
     const classes = new Set();
     return {
         handlers, style: {}, value: '', checked: false, innerText: '', innerHTML: '', disabled: false,
+        children: [],
         firstElementChild: { innerText: '' },
         querySelector() { return this.firstElementChild; },
         classList: {
@@ -26,7 +27,8 @@ function element() {
             toggle: (value, force) => force ? classes.add(value) : classes.delete(value)
         },
         addEventListener: (event, handler) => { handlers[event] = handler; },
-        append() {}, appendChild() {}, remove() {},
+        append(...items) { this.children.push(...items); },
+        appendChild(item) { this.children.push(item); }, remove() {},
         setAttribute(name, value) { this[name] = value; }
     };
 }
@@ -149,9 +151,9 @@ const ctx = {
         const timeout = scheduledTimeouts.find(entry => entry.id === id);
         if (timeout) timeout.cleared = true;
     },
-    console: { error() {} },
+    console: { error() {}, warn() {} },
     PLAYERS: [1, 2, 3, 4].map(id => ({
-        name: `Player ${id}`, colorName: `Color ${id}`, color: 'red'
+        id, name: `Player ${id}`, colorName: `Color ${id}`, color: 'red'
     })),
     gameState: state,
     customMapPreview: null,
@@ -162,7 +164,7 @@ const ctx = {
     mergePrompt: element(), pieceTooltip: element(), btnMergeConfirm: element(),
     btnFinishPlan: element(), btnRestart: element(), activePlayerDescEl: element(),
     hintTextEl: element(), btnStartBattle: element(), btnProceedBattle: element(),
-    renderBattleLuckyCards() {},
+    renderBattleLuckyCards() {}, clearBattleTarget() {},
     renderMercenaryPanel() {},
     renderMercenaryButton() {},
     useBattleLuckyCard(player, cardId, battleId) {
@@ -271,7 +273,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 state.diplomacy = ctx.createDiplomacyState();
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/starting-position.js')}
-    return { chooseStartingProvince, confirmStartingProvince, allStartingProvincesConfirmed };
+    return { chooseStartingProvince, confirmStartingProvince, allStartingProvincesConfirmed,
+        getStartingProvinceChoices, hasRequiredStartingProvinces };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/setup-utils.js')}
@@ -310,10 +313,11 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/mission-rules.js')}
     ${readSource('js/battle-rules.js')}
     function getUnitType(unit) { return unit.type; }
-    return { getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
+    return { RESOURCE_PURCHASE_COSTS, getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
         purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions,
         advanceMercenaryAuction, startMercenaryPurchase, applyMercenaryAuctionAction, placeMercenary,
-        getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks };
+        getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks,
+        MERCENARY_COMPANIES, canStartMercenaryPurchase, canEmployMercenary };
 }`)(ctx));
 
 async function run() {
@@ -334,6 +338,7 @@ async function run() {
     document.getElementById('mp-fog-sight').value = 'large';
     document.getElementById('mp-starting-army').value = 'full';
     document.getElementById('mp-starting-province-count').value = '1';
+    document.getElementById('mp-auto-battles').checked = true;
     document.getElementById('btn-mp-create').handlers.click();
     await Promise.resolve();
 
@@ -500,6 +505,13 @@ async function run() {
     ];
     guest.emit('data', { type: 'join', name: 'Guest' });
     const sync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(state.autoBattles && sync.game.autoBattles,
+        'The host-selected automatic battle mode is included in reconnect snapshots');
+    document.getElementById('battle-countdown').innerText = 'Battle starts in 4s';
+    guest.emit('data', { type: 'join', name: 'Guest' });
+    assert(guest.sent.filter(message => message.type === 'battle').at(-1).countdown === 'Battle starts in 4s',
+        'Reconnecting guests receive the current battle countdown');
+    document.getElementById('battle-countdown').innerText = '';
     assert(sync.game.objectives[0].length === 0 && sync.game.objectives[1][0].castleLost,
         'Reconnect snapshots keep Defendor failure private and permanent for its owner');
     state.objectives = savedObjectives;
@@ -1221,6 +1233,616 @@ async function run() {
         'Planning expiry automatically places paid mercenaries before resolving the round');
     ctx.PlanningTimer.stop();
 
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+    guest.close();
+    setupMode.value = 'random';
+    setupMode.handlers.change();
+    document.getElementById('mp-count').handlers.change({ target: { value: '2' } });
+    const roster = document.getElementById('mp-roster');
+    let rows = roster.children.slice(-4);
+    rows[1].children[2].handlers.click();
+    assert(multiplayer.getPrivateChatState().roster[1].bot && multiplayer.getPrivateChatState().roster[1].connected,
+        'The host can fill an open lobby slot with a bot');
+    rows = roster.children.slice(-4);
+    rows[1].children[2].handlers.click();
+    assert(!multiplayer.getPrivateChatState().roster[1], 'The host can remove a bot before starting');
+    rows = roster.children.slice(-4);
+    rows[1].children[2].handlers.click();
+
+    let botPlans = 0;
+    ctx.getBotObservation = player => ({
+        player, board: state.board.map(row => row.map(square => ctx.getSquarePieces(square)
+            .map(piece => ({ ...piece, contents: ctx.getPieceContents(piece) })))),
+        objectives: [], missions: null, luckyCards: [], retreating: [],
+        provinceFood: state.provinceFood, provinceFoodOwners: state.provinceFoodOwners,
+        provinceResources: state.provinceResources, provinceOwners: Array(16).fill(null),
+        resources: state.resources, activePlayers: state.activePlayers, eliminated: state.eliminated,
+        scores: state.scores, diplomacy: state.diplomacy, round: state.round, boardSize: state.boardSize,
+        biomes: state.biomes, forceMarch: state.forceMarch[player - 1], sieges: state.sieges
+    });
+    ctx.BotPlayers = {
+        plan() {
+            botPlans++;
+            return [{ pieceId: 'guest-piece', from: [0, 0], to: [0, 1] }];
+        },
+        wantsAlliance() { return true; },
+        keepEnemiesOutThreat() { return false; },
+        spoilsChoice(view) { return view.player; },
+        mercenaryTarget(view, eligible) { return eligible[0]; },
+        tradeProposal() { return null; },
+        purchaseAllowed() { return true; },
+        purchasePriority() { return 0; },
+        useBattleCard() { return false; },
+        forceMarchTarget() { return null; },
+        sabotageTarget() { return null; },
+        acceptsTrade() { return true; },
+        mercenaryBidLimit(view) { return view.resources[view.player - 1].gold >= 9 ? 3 : -1; },
+        captureFate() { return 'keep'; }
+    };
+    ctx.canRefillProvinceFood = () => false;
+    ctx.canPurchaseResourceAction = () => false;
+    ctx.getFreeUpgradeTargets = () => [];
+    ctx.PLAYER_CODES = ['A', 'B', 'C', 'D', 'R'];
+    state.round = 1;
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(starts === 4 && !state.committed[1] && botPlans === 0,
+        'A bot match starts without planning before humans commit');
+    await multiplayer.requestDiplomacy(1, 'request');
+    assert(ctx.getDiplomacyPair(0, 1).status === 'allied' && !state.committed[1],
+        'Bots respond to alliance requests before human commitment');
+    const beforeBotResolution = resolutions;
+    const botMatchCommit = multiplayer.toggleCommit();
+    finishSave();
+    await botMatchCommit;
+    assert(botPlans === 1 && state.plans[1][0].pieceId === 'guest-piece' &&
+        state.committed[1] && resolutions === beforeBotResolution + 1,
+        'After the human commits, the host validates and commits the bot plan and resolves');
+    state.pendingCapture = { id: 'bot-capture', player: 2, contents: [{ id: 'captured' }] };
+    multiplayer.decideBotCaptures();
+    assert(captureRequest.player === 2 && captureRequest.captureId === 'bot-capture' &&
+        captureRequest.fate === 'keep', 'The host makes capture choices for a bot winner');
+    state.pendingCapture = null;
+    const originalDecideSpoils = ctx.decideAlliedSpoils;
+    const botSpoilsVotes = [];
+    ctx.decideAlliedSpoils = (player, id, action, target) => {
+        botSpoilsVotes.push(target);
+        state.pendingSpoils.choices[player] = target;
+        if (state.pendingSpoils.participants.every(member =>
+            state.pendingSpoils.choices[member] === target)) state.pendingSpoils = null;
+        return true;
+    };
+    state.pendingSpoils = { id: 'bot-spoils', kind: 'castle', participants: [1, 2], choices: { 1: 1 } };
+    multiplayer.syncAlliedState();
+    assert(botSpoilsVotes.join(',') === '2,1' && !state.pendingSpoils,
+        'Bots first vote independently, then concede to resolve a disagreement with a human');
+    ctx.decideAlliedSpoils = originalDecideSpoils;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    setupMode.value = 'agreement';
+    setupMode.handlers.change();
+    provinceCount.value = '1';
+    provinceCount.handlers.change();
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(starts === 5 && state.startingConfirmed[1] && !state.startingConfirmed[0],
+        'Bots select and confirm their starting province in agreement mode');
+    const humanProvince = state.startingProvinces[1] === 0 ? 1 : 0;
+    multiplayer.requestStartingProvince(humanProvince);
+    multiplayer.requestStartingConfirmation();
+    assert(state.phase === 'PLANNING' && state.startingConfirmed[0],
+        'The human confirmation finishes agreement with a bot');
+    ctx.getBattleCandidateData = new Function('ctx', `with (ctx) {
+        ${readSource('js/constants.js')}
+        ${readSource('js/models.js')}
+        ${readSource('js/battle-rules.js')}
+        return getBattleCandidateData;
+    }`)(ctx);
+    const realBots = new Function('ctx', `with (ctx) {
+        ${readSource('js/bot-players.js')}
+        return BotPlayers;
+    }`)(ctx);
+    ctx.BotPlayers.plan = view => { botPlans++; return realBots.plan(view); };
+    ctx.BotPlayers.mercenaryBidLimit = realBots.mercenaryBidLimit;
+    ctx.BotPlayers.mercenaryTarget = realBots.mercenaryTarget;
+    ctx.BotPlayers.tradeProposal = realBots.tradeProposal;
+    ctx.BotPlayers.purchaseAllowed = realBots.purchaseAllowed;
+    ctx.BotPlayers.purchasePriority = realBots.purchasePriority;
+    ctx.BotPlayers.useBattleCard = realBots.useBattleCard;
+    ctx.BotPlayers.forceMarchTarget = realBots.forceMarchTarget;
+    ctx.BotPlayers.sabotageTarget = realBots.sabotageTarget;
+    ctx.BotPlayers.keepEnemiesOutThreat = realBots.keepEnemiesOutThreat;
+    ctx.BotPlayers.captureFate = realBots.captureFate;
+    const captureObservation = ctx.getBotObservation;
+    const originalBattleOptions = ctx.getBattleLuckyCardOptions;
+    const originalLuckyCards = state.luckyCards;
+    ctx.getBotObservation = player => ({ ...captureObservation(player), diplomacy: [] });
+    ctx.getBattleLuckyCardOptions = () => [{ player: 2, cardType: 'ambush-ward' }];
+    state.luckyCards = [[], [{ id: 'bot-ward', type: 'ambush-ward' }], [], []];
+    const battleSide = (player, count, terrainBonus = 0) => ({
+        player, pieceId: `side-${player}`, terrainBonus,
+        contents: Array.from({ length: count }, (_, i) => ({ id: `${player}-${i}`, player, type: 'p' }))
+    });
+    state.pendingBattle = { id: 'bot-battle', group: { candidates: [
+        battleSide(2, 8), battleSide(1, 1, 0.25)
+    ] } };
+    battleCardRequest = null;
+    multiplayer.useBotBattleCards('bot-battle');
+    assert(!battleCardRequest, 'The host saves a bot ward in a lopsided battle');
+    state.pendingBattle.group.candidates = [battleSide(2, 2), battleSide(1, 2, 0.25)];
+    multiplayer.useBotBattleCards('bot-battle');
+    assert(battleCardRequest?.cardId === 'bot-ward' && battleCardRequest.player === 2,
+        'The host uses a bot ward in a consequential battle');
+    state.pendingBattle = null;
+    state.luckyCards = originalLuckyCards;
+    ctx.getBattleLuckyCardOptions = originalBattleOptions;
+    ctx.getBotObservation = captureObservation;
+    ctx.getBotObservation = player => ({
+        ...captureObservation(player),
+        missions: { missions: [
+            { kind: 'capture-unit', status: 'active', targetUnit: { id: 'enemy' }, points: 3 },
+            { kind: 'kill-unit', status: 'active', targetUnit: { id: 'enemy' }, points: 3 }
+        ] }
+    });
+    state.pendingCapture = { id: 'mission-capture', player: 2, contents: [{ id: 'enemy' }] };
+    multiplayer.decideBotCaptures();
+    assert(captureRequest.fate === 'keep', 'The host keeps a capture needed for compatible missions');
+    ctx.getBotObservation = player => ({
+        ...captureObservation(player),
+        missions: { missions: [{ kind: 'kill-unit', status: 'active', targetUnit: { id: 'enemy' } }] }
+    });
+    multiplayer.decideBotCaptures();
+    assert(captureRequest.fate === 'execute', 'The host applies a bot execution for its kill mission');
+    state.pendingCapture = null;
+    ctx.getBotObservation = captureObservation;
+    state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
+    state.board[0][3] = { id: 'bot-target', player: 5, type: 'r',
+        contents: [{ id: 'bot-target-tower', player: 5, type: 'r', gate: [0, -1] }] };
+    state.planningTimeSeconds = 5;
+    state.plans = [[], [], [], []];
+    state.committed = [false, false, false, false];
+    ctx.PlanningTimer.start();
+    now = state.planningDeadline;
+    const beforeBotExpiry = resolutions;
+    ctx.PlanningTimer.refresh();
+    assert(botPlans === 2 && state.committed[1] && state.plans[1][0]?.pieceId === 'guest-piece' &&
+        resolutions === beforeBotExpiry + 1,
+        'At the deadline the host validates a real bot plan before committing and resolving');
+    ctx.PlanningTimer.stop();
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    setupMode.value = 'random';
+    setupMode.handlers.change();
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
+    state.board[0][0].contents = [
+        { id: 'bot-mercenary-source', player: 2, type: 'p' },
+        { id: 'bot-king', player: 2, type: 'k',
+            resourceStockpile: { gold: 20, food: 20, metal: 20, wood: 20, stone: 20, horse: 20 } }
+    ];
+    state.board[0][3] = { id: 'bot-target', player: 5, type: 'r',
+        contents: [{ id: 'bot-target-tower', player: 5, type: 'r', gate: [0, -1] }] };
+    ctx.refreshResourceTotals();
+    state.planningTimeSeconds = 10;
+    ctx.PlanningTimer.start();
+    const beforeBotAuction = resolutions;
+    const botAuctionCommit = multiplayer.toggleCommit();
+    finishSave();
+    await botAuctionCommit;
+    assert(state.mercenaryAuction?.initiator === 2 && state.mercenaryAuction.companyId === 'A' &&
+        resolutions === beforeBotAuction, 'A bot can initiate an eligible mercenary auction');
+    now += 10000;
+    scheduledTimeouts.filter(timeout => !timeout.cleared && timeout.delay === 10000).at(-1).callback();
+    assert(!state.mercenaryAuction && state.mercenaryContracts[0]?.player === 2 &&
+        !state.mercenaryContracts[0].pendingPlacement && resolutions === beforeBotAuction + 1,
+        'An uncontested bot mercenary is deployed and planning resumes automatically');
+    ctx.PlanningTimer.stop();
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.board[0][0] = { id: 'guest-piece', player: 2, type: 'r', contents: [
+        { id: 'already-upgraded', player: 2, type: 'r', castleId: 'old-castle', gate: [0, 1] }
+    ] };
+    state.board[3][3] = { id: 'fresh-piece', player: 2, type: 'r', contents: [
+        { id: 'fresh-tower', player: 2, type: 'r', castleId: 'new-castle', gate: [0, 1] }
+    ] };
+    const originalObservation = ctx.getBotObservation;
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        resources: state.resources.map((stock, index) => index === player - 1
+            ? { ...stock, gold: 5, food: 20 } : stock),
+        objectives: [{ kind: 'builder', points: 5 }, { kind: 'richest', points: 2 }],
+        builderProgress: { castles: ['old-castle'], resources: [] }
+    });
+    const originalBotPlan = ctx.BotPlayers.plan;
+    ctx.BotPlayers.plan = () => [];
+    const originalCanStartMercenary = ctx.canStartMercenaryPurchase;
+    const originalPurchaseResourceAction = ctx.purchaseResourceAction;
+    ctx.canStartMercenaryPurchase = () => false;
+    ctx.canPurchaseResourceAction = (player, action) => action === 'castle';
+    const originalRefill = ctx.refillProvinceFood;
+    state.provinceFood = [2, 1, ...Array(14).fill(null)];
+    state.provinceFoodOwners = [2, 2, ...Array(14).fill(null)];
+    const refilled = [];
+    ctx.canRefillProvinceFood = () => refilled.length === 0;
+    ctx.refillProvinceFood = (player, province) => {
+        refilled.push(province);
+        return true;
+    };
+    let purchasedCastle;
+    let purchaseCount = 0;
+    ctx.purchaseResourceAction = (player, action, target) => {
+        purchasedCastle = target;
+        purchaseCount++;
+        return true;
+    };
+    state.round++;
+    multiplayer.beginNextRound();
+    assert(!state.committed[0] && !state.committed[1] && purchasedCastle === 'fresh-tower',
+        'Bots prepare once during planning without committing before humans');
+    await multiplayer.requestDiplomacy(1, 'request');
+    assert(purchaseCount === 1, 'A later request does not repeat the bot preparation');
+    const builderCommit = multiplayer.toggleCommit();
+    finishSave();
+    await builderCommit;
+    assert(purchasedCastle === 'fresh-tower',
+        'A higher-value Builder goal permits spending reserved gold on an uncredited castle');
+    assert(refilled.length === 1 && refilled[0] === 1,
+        'Bots give scarce food to the province closest to rebellion first');
+    ctx.getBotObservation = originalObservation;
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    ctx.canPurchaseResourceAction = () => false;
+    ctx.canRefillProvinceFood = () => false;
+    ctx.refillProvinceFood = originalRefill;
+    ctx.purchaseResourceAction = originalPurchaseResourceAction;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 20;
+    state.provinceFood = [2, 5, 2, ...Array(13).fill(null)];
+    state.provinceFoodOwners = [2, 1, 1, ...Array(13).fill(null)];
+    state.luckyCards[1] = [
+        { id: 'harvest-1', type: 'harvest' }, { id: 'harvest-2', type: 'harvest' },
+        { id: 'rally-1', type: 'rally-home' }, { id: 'rally-2', type: 'rally-home' },
+        { id: 'sabotage-1', type: 'sabotage' }, { id: 'sabotage-2', type: 'sabotage' },
+        { id: 'free-upgrade', type: 'free-upgrade' }
+    ];
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    const tower = { id: 'upgrade-tower', player: 2, type: 'r', castleId: 'upgrade-tower' };
+    const royal = { id: 'upgrade-king', player: 2, type: 'k' };
+    state.board[1][1] = { id: 'castle-for-upgrade', player: 2, type: 'r', contents: [tower, royal] };
+    state.board[2][2] = { id: 'upgrade-enemy', player: 1, type: 'p',
+        contents: [{ id: 'upgrade-attacker', player: 1, type: 'p' }] };
+    const originalFreeUpgrades = ctx.getFreeUpgradeTargets;
+    ctx.getFreeUpgradeTargets = () => [{ action: 'castle', unit: tower }, { action: 'armour', unit: royal }];
+    state.retreating[1] = [
+        { id: 'retreat-1', reentryRound: 25 }, { id: 'retreat-2', reentryRound: 24 }
+    ];
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        luckyCards: state.luckyCards[player - 1].map(card => ({ ...card })),
+        retreating: state.retreating[player - 1].map(entry => ({ ...entry })),
+        provinceFood: [...state.provinceFood],
+        provinceFoodOwners: [...state.provinceFoodOwners],
+        provinceOwners: [...state.provinceFoodOwners]
+    });
+    const originalUseLuckyCard = ctx.useLuckyCard;
+    const cardUses = [];
+    ctx.useLuckyCard = (player, id, target) => {
+        const card = state.luckyCards[player - 1].find(entry => entry.id === id);
+        cardUses.push({ type: card.type, target });
+        if (card.type === 'harvest') state.provinceFood[0] = 6;
+        if (card.type === 'rally-home') {
+            state.retreating[player - 1].find(entry => entry.id === target).reentryRound = state.round;
+        }
+        if (card.type === 'sabotage') {
+            state.provinceFood[target] = Math.max(0, state.provinceFood[target] - 2);
+            if (!state.provinceFood[target]) state.provinceFoodOwners[target] = null;
+        }
+        state.luckyCards[player - 1] = state.luckyCards[player - 1].filter(entry => entry.id !== id);
+        return null;
+    };
+    ctx.BotPlayers.plan = () => [];
+    ctx.canStartMercenaryPurchase = () => false;
+    state.round++;
+    multiplayer.beginNextRound();
+    assert(cardUses.filter(entry => entry.type === 'harvest').length === 1 &&
+        state.luckyCards[1].some(card => card.id === 'harvest-2'),
+    'Bots retain duplicate harvest cards once provinces have been refilled');
+    assert(cardUses.filter(entry => entry.type === 'rally-home').map(entry => entry.target).join(',') ===
+        'retreat-1,retreat-2', 'Bots rally different retreating armies after each card');
+    assert(cardUses.filter(entry => entry.type === 'sabotage').map(entry => entry.target).join(',') === '2,1',
+        'Bots reconsider sabotage targets after a province rebels');
+    assert(cardUses.find(entry => entry.type === 'free-upgrade')?.target === 'armour:upgrade-king',
+        'Bots use free upgrades on a threatened royal when that has higher defensive value');
+    ctx.useLuckyCard = originalUseLuckyCard;
+    ctx.getFreeUpgradeTargets = originalFreeUpgrades;
+    ctx.getBotObservation = originalObservation;
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 2;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[1][1] = { id: 'split-army', player: 2, type: 'p', contents: [
+        { id: 'resting-pawn', player: 2, type: 'p' },
+        { id: 'mission-horse', player: 2, type: 'n' }
+    ] };
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        missions: { missions: [{ kind: 'hold-province', status: 'active',
+            targetUnit: { id: 'mission-horse' }, province: 5 }] }
+    });
+    ctx.canStartMercenaryPurchase = () => false;
+    const splitCommit = multiplayer.toggleCommit();
+    finishSave();
+    await splitCommit;
+    assert(state.committed[1] && state.plans[1].some(order => order.isUnmerge &&
+        order.sourcePieceId === 'split-army' && order.unitIds.length === 1 &&
+        order.unitIds[0] === 'mission-horse'),
+    'The host validates a real bot splitting a horse from a resting pawn');
+    ctx.getBotObservation = originalObservation;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[0][0] = { id: 'trade-bot', player: 2, type: 'k', contents: [
+        { id: 'trade-bot-king', player: 2, type: 'k', resourceStockpile: { food: 0, wood: 5 } }
+    ] };
+    state.board[4][4] = { id: 'trade-human', player: 1, type: 'k', contents: [
+        { id: 'trade-human-king', player: 1, type: 'k', resourceStockpile: { food: 1 } }
+    ] };
+    ctx.refreshResourceTotals();
+    ctx.BotPlayers.plan = () => [];
+    ctx.canStartMercenaryPurchase = () => false;
+    const singleResourceCommit = multiplayer.toggleCommit();
+    finishSave();
+    await singleResourceCommit;
+    assert(state.resourceTrades.some(trade => trade.from === 1 && trade.to === 0 &&
+        trade.receive.food === 1 && trade.give.wood === 1),
+    'Bots can propose a trade when the visible recipient has exactly the requested amount');
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
+    state.board[1][1] = { id: 'capital', player: 2, type: 'r', contents: [
+        { id: 'capital-tower', player: 2, type: 'r', castleId: 'capital-tower', gate: [0, 1] },
+        { id: 'capital-king', player: 2, type: 'k' }
+    ] };
+    state.board[1][3] = { id: 'reinforcements', player: 2, type: 'n', contents: [
+        { id: 'reinforcement', player: 2, type: 'n' }
+    ] };
+    state.board[3][1] = { id: 'threat', player: 1, type: 'p',
+        contents: [{ id: 'attacker', player: 1, type: 'p' }] };
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        objectives: [{ kind: 'capital-loss-penalty', castleId: 'capital-tower', completed: false }]
+    });
+    ctx.canStartMercenaryPurchase = () => false;
+    const reinforceCommit = multiplayer.toggleCommit();
+    finishSave();
+    await reinforceCommit;
+    assert(state.plans[1].some(order => order.pieceId === 'reinforcements' &&
+        order.to[0] === 1 && order.to[1] === 2),
+    'The host commits a bot plan to reinforce a threatened capital');
+    ctx.getBotObservation = originalObservation;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[2][2] = { id: 'mission-stack', player: 2, type: 'n', contents: [
+        { id: 'holding-unit', player: 2, type: 'n' },
+        { id: 'moving-unit', player: 2, type: 'b' }
+    ] };
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        missions: { missions: [
+            { kind: 'hold-province', status: 'active', targetUnit: { id: 'holding-unit' }, province: 0 },
+            { kind: 'hold-province', status: 'active', targetUnit: { id: 'moving-unit' }, province: 5 }
+        ] }
+    });
+    ctx.canStartMercenaryPurchase = () => false;
+    const missionSplitCommit = multiplayer.toggleCommit();
+    finishSave();
+    await missionSplitCommit;
+    assert(state.committed[1] && state.plans[1].some(order => order.isUnmerge &&
+        order.sourcePieceId === 'mission-stack' && order.unitIds.length === 1 &&
+        order.unitIds[0] === 'moving-unit'),
+    'The host validates moving one unit while another holds its mission province');
+    ctx.getBotObservation = originalObservation;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[1][1] = { id: 'garrison', player: 2, type: 'r', contents: [
+        { id: 'garrison-tower', player: 2, type: 'r', castleId: 'castle-id', gate: [0, 1] },
+        { id: 'garrison-pawn', player: 2, type: 'p' },
+        { id: 'departing-horse', player: 2, type: 'n' }
+    ] };
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        missions: { missions: [
+            { kind: 'hold-unit-group-castle', status: 'active',
+                castleId: 'castle-id', targetTypes: ['p', 'n'] },
+            { kind: 'hold-province', status: 'active',
+                targetUnit: { id: 'departing-horse' }, province: 5 }
+        ] }
+    });
+    ctx.canStartMercenaryPurchase = () => false;
+    const garrisonCommit = multiplayer.toggleCommit();
+    finishSave();
+    await garrisonCommit;
+    assert(state.committed[1] && state.plans[1].some(order => order.isUnmerge &&
+        order.sourcePieceId === 'garrison' && order.unitIds.length === 1 &&
+        order.unitIds[0] === 'departing-horse'),
+    'The host validates moving an unneeded unit while retaining a mission garrison');
+    ctx.getBotObservation = originalObservation;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board[0][0] = { id: 'bot-royal', player: 2, type: 'k', contents: [
+        { id: 'bot-royal-unit', player: 2, type: 'k', resourceStockpile: { food: 1, wood: 5 } }
+    ] };
+    state.board[4][4] = { id: 'human-royal', player: 1, type: 'k', contents: [
+        { id: 'human-royal-unit', player: 1, type: 'k', resourceStockpile: { food: 5 } }
+    ] };
+    ctx.refreshResourceTotals();
+    const pair = ctx.getDiplomacyPair(0, 1);
+    pair.status = 'allied';
+    pair.changedRound = 1;
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        objectives: [{ kind: 'homewrecker', targetPlayer: 1, completed: false }],
+        resources: [null, state.resources[1], null, null]
+    });
+    ctx.BotPlayers.plan = () => [];
+    ctx.canStartMercenaryPurchase = () => false;
+    const hostileCommit = multiplayer.toggleCommit();
+    finishSave();
+    await hostileCommit;
+    assert(pair.status === 'war', 'A bot ends an alliance that blocks its Homewrecker objective');
+    assert(state.resourceTrades.some(trade => trade.from === 1 && trade.to === 0 &&
+        trade.give.wood === 1 && trade.receive.food === 1),
+    'A bot can propose a trade when the recipient stockpile is hidden');
+    ctx.getBotObservation = originalObservation;
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[1][1] = { id: 'human-visitor', player: 1, type: 'n', contents: [
+        { id: 'human-visitor-unit', player: 1, type: 'n' }
+    ] };
+    const visitorPair = ctx.getDiplomacyPair(0, 1);
+    visitorPair.status = 'allied';
+    visitorPair.changedRound = 1;
+    ctx.getBotObservation = player => ({
+        ...originalObservation(player),
+        objectives: [],
+        missions: { missions: [{ kind: 'keep-enemies-out', status: 'active' }] },
+        provinceOwners: [player, ...Array(15).fill(null)]
+    });
+    ctx.BotPlayers.plan = () => [];
+    ctx.canStartMercenaryPurchase = () => false;
+    const visitorCommit = multiplayer.toggleCommit();
+    finishSave();
+    await visitorCommit;
+    assert(visitorPair.status === 'war',
+        'The host lets a bot end an alliance with a visible visitor threatening its territory mission');
+    ctx.getBotObservation = originalObservation;
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    state.board[1][1] = { id: 'recovery-piece', player: 2, type: 'n',
+        contents: [{ id: 'recovery-unit', player: 2, type: 'n' }] };
+    ctx.BotPlayers.plan = () => [
+        { pieceId: 'missing', from: [2, 2], to: [2, 3] },
+        { pieceId: 'recovery-piece', from: [1, 1], to: [1, 2] }
+    ];
+    ctx.canStartMercenaryPurchase = () => false;
+    const recoveryCommit = multiplayer.toggleCommit();
+    finishSave();
+    await recoveryCommit;
+    assert(state.committed[1] && state.plans[1].length === 1 &&
+        state.plans[1][0].pieceId === 'recovery-piece',
+    'A bot discards an invalid order and commits the valid remainder');
+    ctx.BotPlayers.plan = originalBotPlan;
+    ctx.canStartMercenaryPurchase = originalCanStartMercenary;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('mp-count').handlers.change({ target: { value: '3' } });
+    rows = roster.children.slice(-4);
+    rows[2].children[2].handlers.click();
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    state.round = 3;
+    state.eliminated = [false, false, false, true];
+    state.committed = [false, false, false, false];
+    state.mercenaryContracts = [];
+    state.mercenaryAuction = null;
+    state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
+    for (let player = 1; player <= 3; player++) {
+        state.board[player][player] = { id: `auction-player-${player}`, player, type: 'k', contents: [{
+            id: `auction-king-${player}`, player, type: 'k',
+            resourceStockpile: { gold: 20, food: 20, metal: 20, wood: 20, stone: 20, horse: 20 }
+        }] };
+    }
+    ctx.refreshResourceTotals();
+    const company = ctx.MERCENARY_COMPANIES.find(entry => entry.id === 'A');
+    const expectedBid = Math.max(...[2, 3].map(player =>
+        realBots.mercenaryBidLimit(ctx.getBotObservation(player), company)));
+    await multiplayer.requestMercenaryAction('start', 'A');
+    assert(state.mercenaryAuction?.responses.slice(0, 3).every(response => response === 'accepted'),
+        'Both eligible bots answer a human mercenary invitation');
+    now += 10000;
+    scheduledTimeouts.filter(timeout => !timeout.cleared && timeout.delay === 10000).at(-1).callback();
+    assert(state.mercenaryAuction?.stage === 'bidding' &&
+        state.mercenaryAuction.extraGold === expectedBid &&
+        state.mercenaryAuction.responses.slice(1, 3).includes('left'),
+    'Competing bots bid and withdraw at their limit without waiting for another human action');
+    const botOnlyVotes = [];
+    ctx.decideAlliedSpoils = (player, id, action, target) => {
+        botOnlyVotes.push([player, target]);
+        state.pendingSpoils.choices[player] = target;
+        if (state.pendingSpoils.participants.every(member =>
+            state.pendingSpoils.choices[member] === target)) state.pendingSpoils = null;
+        return true;
+    };
+    state.pendingSpoils = { id: 'bots-only-spoils', kind: 'castle', participants: [2, 3], choices: {} };
+    multiplayer.syncAlliedState();
+    assert(!state.pendingSpoils && botOnlyVotes.map(vote => vote.join(':')).join(',') === '2:2,3:3,3:2',
+        'Bots resolve their own conflicting spoils votes without waiting for a human');
+    ctx.decideAlliedSpoils = originalDecideSpoils;
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+    document.getElementById('mp-count').handlers.change({ target: { value: '2' } });
+
     document.getElementById('mp-code').value = 'ABCDE';
     document.getElementById('btn-mp-join').handlers.click();
     await Promise.resolve();
@@ -1228,6 +1850,16 @@ async function run() {
     state.horde[1] = false;
     relay.connection.emit('data', sync);
     assert(state.fogSight === 'large', 'A guest must restore the host-selected fog sight from a snapshot');
+    assert(state.autoBattles, 'A guest restores the automatic battle setting from the host');
+    relay.connection.emit('data', { type: 'battle', visible: true, candidates: '', result: 'Ready',
+        countdown: 'Battle starts in 4s', color: '', rolls: '', target: null, cardOptions: [] });
+    assert(document.getElementById('battle-countdown').innerText === 'Battle starts in 4s' &&
+        !document.getElementById('battle-countdown').classList.contains('hidden') &&
+        ctx.clashResult.innerText === 'Ready', 'Guests see the host countdown without manual-start text');
+    relay.connection.emit('data', { type: 'battle', visible: false, candidates: '', result: '',
+        countdown: '', color: '', rolls: '', target: null, cardOptions: [] });
+    assert(document.getElementById('battle-countdown').classList.contains('hidden'),
+        'Closing a battle hides the guest countdown');
     assert(state.horde[1], 'Guests must restore horde status from a snapshot');
     relay.handlers.error({ type: 'network', message: 'Temporary interruption' });
     assert(relay.connection.open, 'A relay error can schedule reconnect while its connection is still open');

@@ -96,6 +96,10 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
         player, contents: pending, destination: [...destination]
     } : null;
     if (!gameState.pendingCapture) gameState.captureRecipient = null;
+    if (gameState.pendingCapture && gameState.multiplayer &&
+        typeof Multiplayer !== 'undefined' && typeof Multiplayer.decideBotCaptures === 'function') {
+        Multiplayer.decideBotCaptures();
+    }
 }
 
 function decideCapture(player, captureId, unitId, fate) {
