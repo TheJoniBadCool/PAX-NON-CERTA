@@ -2670,6 +2670,41 @@
     line-height: 1;
     pointer-events: none;
 }
+
+@media (max-width: 650px) {
+    .plan-actions { width: min(100%, 11.5rem); }
+    .held-count {
+        min-width: min(15px, 37cqw);
+        height: min(15px, 37cqw);
+        padding: 0 min(2.5px, 7cqw);
+        font-size: min(0.58rem, 21cqw);
+    }
+    .province-resource { font-size: min(35cqw, 18px); }
+    .province-resource-multiple { font-size: min(21cqw, 11px); }
+    .capital-board-badge {
+        padding: 1px 2px;
+        font-size: min(32cqw, 16px);
+    }
+    .player-card-heading .diplomacy-actions > .diplomacy-button,
+    .player-card-heading .diplomacy-actions > .diplomacy-menu > summary,
+    .player-card-heading .player-purchase-actions > .diplomacy-button,
+    .player-card-heading .player-purchase-actions > .diplomacy-menu > summary,
+    .player-card-heading .private-chat-button {
+        min-width: 1.6rem;
+        min-height: 1.6rem;
+        padding: 0.1rem;
+        font-size: 0.9rem;
+    }
+    .player-card-heading .private-chat-button svg { width: 1.1rem; height: 1.1rem; }
+    .player-card-heading .mercenary-shop-button svg { width: 21px; height: 21px; }
+    .player-card-heading .lucky-cards > summary svg { width: 19px; height: 19px; }
+    .player-card .dead-flag { font-size: 0.9rem; }
+    .player-card.eliminated .status-badge {
+        min-height: 1rem;
+        padding: 0.08rem 0.25rem;
+        font-size: 0.58rem;
+    }
+}
 .prisoner-action-button {
     display: inline-flex;
     align-items: center;
