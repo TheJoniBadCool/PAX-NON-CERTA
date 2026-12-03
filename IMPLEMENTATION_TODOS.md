@@ -25,9 +25,13 @@ gameplay rules. If a case is not defined, stop and ask for clarification.
       transfer, and battle candidate rendering.
 - [x] Combat leagues and weights:
       standard league counts Pawn/Tower/Horse units for stack size, applies the
-      existing 20% size advantage, then applies 10% per King and 5% per Queen
-      or Bishop. Winner odds are linear proportions of adjusted strength;
-      casualty odds use a 1.35 curve. Elite league is used when all candidates
+      existing 20% size advantage, then adds 20% per King and 10% per Queen
+      or Bishop to the total winner bonus, alongside XP/armour, terrain, Tower
+      defence, and negative Routed penalties. Winner odds start at equal shares
+      plus own bonus minus the average opposing bonus, bounded at 1%–99% and
+      redistributed to total 100%. Prisoner-only sides have 0% and an unopposed
+      fighting side has 100%. Casualty odds retain 10%/5% royal strength bonuses
+      and a 1.35 curve. Elite league is used when all candidates
       contain only King/Queen/Bishop units, counts all units, applies the same
       size advantage and casualty curve, and applies
       no morale bonus.

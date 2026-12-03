@@ -95,16 +95,17 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
         const names = entry.contents.map(getUnitName).join(', ');
         const stats = [
             battleStat('♟', entry.stackSize, `Stack ${entry.stackSize} counted units · ${names}`),
-            battleStat('⚔', entry.rawWeight.toFixed(2), `Raw strength ${entry.rawWeight.toFixed(2)} · winner-selection weight ${entry.weight.toFixed(2)}`),
+            battleStat('⚔', `${entry.totalBonus > 0 ? '+' : ''}${Math.round(entry.totalBonus * 100)}%`,
+                `Total battle bonus ${Math.round(entry.totalBonus * 100)}% · equal starting odds plus own bonus minus average opposing bonus; capped shares redistributed to total 100%. Fighting sides keep 1%–99%; prisoner-only sides have 0%, unopposed fighters 100%. Raw strength ${entry.rawWeight.toFixed(2)} is separate from winner odds.`),
             entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · +20% per extra counted unit above the strongest opponent`) : '',
             entry.experienceBonus ? battleStat('★', `+${Math.round(entry.experienceBonus * 100)}%`, `XP +${Math.round(entry.experienceBonus * 100)}% · +5% per level`) : '',
             entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
-            entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average of per-unit penalties, applied before calculating win and casualty odds`) : '',
-            entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% strength before calculating win and casualty odds`) : '',
+            entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',
+            entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% added to total battle bonus; also increases casualty strength`) : '',
             entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
             entry.towerDefenderBonus > 1
-                ? battleStat('♜', `×${entry.towerDefenderBonus}`,
-                    `Stationary Tower defence ×${entry.towerDefenderBonus} · each Tower contributes 0.5 raw strength before bonuses, but counts fully for stack size`) : ''
+                ? battleStat('♜', `+${Math.round((entry.towerDefenderBonus - 1) * 100)}%`,
+                    `Stationary Tower defence +${Math.round((entry.towerDefenderBonus - 1) * 100)}% battle bonus · casualty defence ×${entry.towerDefenderBonus}; each Tower contributes 0.5 casualty base strength but counts fully for stack size`) : ''
         ].join('');
         return `
             <div class="battle-candidate">

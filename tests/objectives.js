@@ -1,4 +1,5 @@
 // Run with: node tests/objectives.js
+// Mission generation only: node tests/objectives.js --mission-generation
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
@@ -18,6 +19,11 @@ function element() {
             }
         },
         addEventListener(event, handler) { handlers[event] = handler; },
+        reportValidity() {
+            const number = Number(this.value);
+            return this.value !== '' && Number.isSafeInteger(number) &&
+                (this.isDefeat ? number < 0 : number > 0);
+        },
         setAttribute() {}, getAttribute() { return 'false'; },
         querySelector() { return element(); }
     };
@@ -76,6 +82,11 @@ const api = vm.runInContext(`({
 })`, context);
 const state = api.state;
 const players = api.players;
+assert.equal(state.victoryPoints, 24);
+assert.equal(state.defeatPoints, -24);
+document.getElementById('victory-points').value = '24';
+document.getElementById('defeat-points').value = '-24';
+document.getElementById('defeat-points').isDefeat = true;
 
 function setup(count = 2) {
     const board = Array.from({ length: 16 }, () => Array(16).fill(null));
@@ -93,6 +104,8 @@ function setup(count = 2) {
 }
 function start(count = 2) {
     state.multiplayer = false;
+    state.victoryPoints = 20;
+    state.defeatPoints = -20;
     api.startNewGame([true, count >= 2, count >= 3, count >= 4], setup(count));
     state.missionBatches = [null, null, null, null];
     state.missionPoints = [0, 0, 0, 0];
@@ -138,7 +151,277 @@ function changeCastleOwner(castleId, player) {
     });
 }
 
+function testMissionGeneration() {
+    {
+        const rewardGroups = [
+            [1, ['no-attack-player', 'release-prisoner', 'no-siege-castle', 'return-unit']],
+            [2, ['attack-player', 'avoid-player', 'attack-unit', 'protect-unit', 'avoid-kill',
+                'stay-still', 'hold-nearby', 'free-prisoner', 'protect-castle', 'cancel-siege',
+                'hold-unit-group-castle', 'fallback', 'hold-province', 'enter-enemy-province']],
+            [3, ['kill-unit', 'capture-unit', 'avoid-capture', 'kill-royal', 'hold-prisoner',
+                'raid-count', 'protect-resource', 'capture-castle', 'keep-enemies-out']]
+        ];
+        for (const [points, kinds] of rewardGroups) {
+            for (const kind of kinds) {
+                assert.equal(api.MISSION_POINTS_BY_KIND[kind], points, `${kind}: difficulty-based reward`);
+            }
+        }
+        assert.equal(api.getMissionBalanceWeight(0, 0), 1);
+        assert.equal(api.getMissionBalanceWeight(0, 5), 3);
+        assert.equal(api.getMissionBalanceWeight(0, 10), 5);
+        assert.equal(api.getMissionBalanceWeight(-15, -5), 5, 'Negative totals use the same point gap');
+        assert.equal(api.getMissionBalanceWeight(0, 1000), 5, 'Large leads are capped');
+        assert.equal(api.getMissionBalanceWeight(10, 0), 1, 'Hostility toward trailing players is not boosted');
+        assert.equal(api.getMissionBalanceWeight(10, 0, true), 5);
+        assert.equal(api.getMissionBalanceWeight(0, 10, true), 1);
+        const weighted = [{ weight: 5 }, { weight: 1 }];
+        assert.equal(api.chooseWeightedMissionEntry(weighted, () => 0.8), weighted[0]);
+        assert.equal(api.chooseWeightedMissionEntry(weighted, () => 0.9), weighted[1]);
+
+        start(4);
+        state.provinceResources = Array.from({ length: 16 }, () => []);
+        for (const opponent of [2, 3, 4]) {
+            const row = (opponent - 1) * 4;
+            state.provinceResources[(opponent - 1) * 4] = [
+                { type: 'gold', productionChance: 100, row: row + 1, column: 1 }
+            ];
+            state.board[0][8].contents.push({
+                id: `captive-${opponent}`, type: 'q', player: 1,
+                originalPlayer: opponent, prisonerOf: 1
+            });
+        }
+        state.sieges = [2, 3, 4].map(opponent => ({
+            id: `siege-${opponent}`, towerSquare: [(opponent - 1) * 4, 0],
+            attackers: [{ player: 1, pieceId: 'p1-p-4' }]
+        }));
+        const hostileKinds = ['attack-player', 'attack-unit', 'kill-unit', 'capture-unit',
+            'kill-royal', 'hold-prisoner', 'raid-count', 'capture-castle', 'enter-enemy-province'];
+        const helpfulKinds = ['no-attack-player', 'no-siege-castle', 'cancel-siege', 'release-prisoner'];
+        const sample = scores => {
+            state.scores = scores;
+            state.missionBatches = scores.map(() => ({ startRound: 13, missions: [] }));
+            state.missionBatches[0] = { startRound: 1, nextMissionCount: 60000, missions: [] };
+            let seed = 97531;
+            api.issueMissionBatches(13, () => {
+                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                return seed / 4294967296;
+            });
+            const counts = new Map();
+            for (const mission of state.missionBatches[0].missions) {
+                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind],
+                    `${mission.kind}: generated missions use difficulty-based rewards`);
+                const target = mission.kind === 'cancel-siege'
+                    ? Number(mission.siegeId.slice(-1)) : mission.targetPlayer;
+                const key = `${mission.kind}:${target}`;
+                counts.set(key, (counts.get(key) || 0) + 1);
+                counts.set(mission.kind, (counts.get(mission.kind) || 0) + 1);
+            }
+            return counts;
+        };
+        const assertRatio = (actual, expected, message) =>
+            assert(Math.abs(actual / expected - 1) < 0.2, `${message}: got ${actual}, expected ${expected}`);
+        const tied = sample([0, 0, 0, 0]);
+        for (const kind of [...hostileKinds, ...helpfulKinds]) {
+            assertRatio(tied.get(kind) / tied.get('stay-still'), 1, `${kind}: equal-score type odds`);
+            assertRatio(tied.get(`${kind}:2`) / tied.get(`${kind}:4`), 1, `${kind}: equal-score targets`);
+        }
+        for (const scores of [[0, 10, 0, -10], [0, -10, 0, 10]]) {
+            const counts = sample(scores);
+            const leader = scores[1] > 0 ? 2 : 4;
+            const trailing = leader === 2 ? 4 : 2;
+            for (const kind of hostileKinds) {
+                assertRatio(counts.get(`${kind}:${leader}`) / counts.get(`${kind}:3`), 5,
+                    `${kind}: leaders attract hostile targets`);
+                assertRatio(counts.get(`${kind}:${trailing}`) / counts.get(`${kind}:3`), 1,
+                    `${kind}: non-boosted targets remain possible`);
+                assertRatio(counts.get(kind) / counts.get('stay-still'), 7 / 3,
+                    `${kind}: type weight averages target weights without compounding`);
+            }
+            for (const kind of helpfulKinds) {
+                assertRatio(counts.get(`${kind}:${trailing}`) / counts.get(`${kind}:3`), 5,
+                    `${kind}: trailing players attract helpful targets`);
+                assertRatio(counts.get(`${kind}:${leader}`) / counts.get(`${kind}:3`), 1,
+                    `${kind}: help for leaders remains possible`);
+                assertRatio(counts.get(kind) / counts.get('stay-still'), 7 / 3,
+                    `${kind}: helpful type odds also increase`);
+            }
+        }
+        const carried = state.missionBatches[0].missions[0];
+        state.missionBatches[0].nextMissionCount = 1;
+        state.scores = [0, 0, 0, 0];
+        api.issueMissionBatches(25, () => 0);
+        assert.equal(state.missionBatches[0].missions[1], carried, 'New scores never retarget carried missions');
+        const refreshed = state.missionBatches[0];
+        api.issueMissionBatches(25, () => 0.99);
+        assert.equal(state.missionBatches[0], refreshed, 'Weighted generation remains idempotent');
+        state.activePlayers[2] = false;
+        state.eliminated[3] = true;
+        const duel = sample([0, 10, 1000, 1000]);
+        for (const kind of [...hostileKinds, ...helpfulKinds.filter(kind => kind !== 'cancel-siege')]) {
+            assert(!duel.has(`${kind}:3`), `${kind}: inactive opponents remain excluded`);
+            assert(!duel.has(`${kind}:4`), `${kind}: eliminated opponents remain excluded`);
+        }
+        assertRatio(duel.get('attack-player') / duel.get('stay-still'), 5,
+            'A sole opponent ten points ahead boosts hostile mission weight fivefold');
+        assertRatio(duel.get('no-attack-player') / duel.get('stay-still'), 1,
+            'Restraint toward a leader keeps neutral weight');
+    }
+
+    start();
+    state.provinceResources[0] = [{ type: 'gold', productionChance: 0, row: 1, column: 1 }];
+    state.provinceResources[4] = [{ type: 'wood', productionChance: 100, row: 5, column: 1 }];
+    const kinds = new Set();
+    const towerHoldGroups = new Set();
+    let seed = 43;
+    const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+    };
+    for (let i = 0; i < 200; i++) {
+        state.missionBatches = [null, null, null, null];
+        api.issueMissionBatches(1, random);
+        for (const batch of state.missionBatches.filter(Boolean)) {
+            assert.equal(batch.missions.length, 3);
+            assert.equal(batch.startRound, 1);
+            assert.equal(batch.expiresRound, 12);
+            batch.missions.forEach(mission => {
+                kinds.add(mission.kind);
+                if (mission.kind === 'hold-unit-group-castle') {
+                    towerHoldGroups.add([...mission.targetTypes].sort().join(','));
+                }
+                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind]);
+                assert([1, 2, 3].includes(mission.points));
+                if (mission.required) assert([2, 3, 4, 6, 12].includes(mission.required) ||
+                    mission.required >= 4 && mission.required <= 8);
+                if (mission.kind === 'raid-count') assert.equal(mission.required, 4);
+                if (mission.kind === 'hold-unit-group-castle') assert.equal(mission.required, 6);
+            });
+        }
+    }
+    for (const kind of ['attack-player', 'attack-unit', 'kill-royal',
+        'hold-prisoner', 'raid-count', 'fallback', 'hold-province',
+        'kill-unit', 'capture-unit', 'no-attack-player',
+        'capture-castle', 'no-siege-castle', 'hold-unit-group-castle',
+        'enter-enemy-province', 'hold-nearby', 'stay-still']) {
+        assert(kinds.has(kind), `Mission generation must include ${kind}`);
+    }
+    for (const kind of ['avoid-player', 'protect-unit', 'protect-resource', 'protect-castle',
+        'avoid-capture', 'avoid-kill', 'keep-enemies-out']) {
+        assert(!kinds.has(kind), `${kind} requires a previous opposing mission`);
+    }
+    for (const kind of ['raid', 'raid-three', 'hold-castle', 'hold-unit-type-castle',
+        'avoid-attack-unit', 'protect-king']) {
+        assert(!kinds.has(kind), `Mission generation must no longer include ${kind}`);
+    }
+    assert(towerHoldGroups.has('k,q'));
+    assert(towerHoldGroups.has('n,p'));
+    assert(!kinds.has('defeat-player'), 'Defeat-player missions are no longer offered');
+    assert(!kinds.has('protect-player'), 'Protect-player missions are no longer offered');
+    assert(!kinds.has('take-castle'), 'Take-castle missions are no longer offered');
+
+    {
+        start(3);
+        state.provinceResources = Array.from({ length: 16 }, () => []);
+        state.provinceResources[0] = [{ type: 'gold', productionChance: 100, row: 1, column: 1 }];
+        const king = state.board[0][8].contents[0];
+        const castle = state.board[0][0].contents[0];
+        const defenses = ['avoid-player', 'protect-unit', 'avoid-capture', 'avoid-kill',
+            'protect-resource', 'protect-castle', 'keep-enemies-out'];
+        const sampleThreats = (threats, attackerBatch = {}) => {
+            state.missionBatches = [
+                { startRound: 1, nextMissionCount: 8000, missions: [] },
+                { startRound: 1, nextMissionCount: 0, missions: threats, ...attackerBatch },
+                { startRound: 1, nextMissionCount: 0, missions: [] },
+                null
+            ];
+            let seed = 89123;
+            api.issueMissionBatches(13, () => {
+                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+                return seed / 4294967296;
+            });
+            return state.missionBatches[0].missions;
+        };
+        const active = (kind, extra = {}) => ({ kind, status: 'active', targetPlayer: 1, ...extra });
+        const countKind = (missions, kind) => missions.filter(mission => mission.kind === kind).length;
+        let generated = sampleThreats([active('attack-player')]);
+        for (const kind of defenses) assert(countKind(generated, kind), `Player-wide threat enables ${kind}`);
+        assert(generated.filter(mission => mission.kind === 'avoid-player')
+            .every(mission => mission.targetPlayer === 2), 'Avoidance names the threatening player');
+        const ratio = countKind(generated, 'protect-unit') / countKind(generated, 'stay-still');
+        assert(Math.abs(ratio / 2 - 1) < 0.2, `A qualifying defensive mission has double weight: ${ratio}`);
+        generated = sampleThreats([active('attack-player'), active('attack-player')]);
+        const duplicateRatio = countKind(generated, 'protect-unit') / countKind(generated, 'stay-still');
+        assert(Math.abs(duplicateRatio / 2 - 1) < 0.2, 'Multiple threats do not compound the weight');
+
+        generated = sampleThreats([active('attack-unit', { targetUnit: { id: king.id } })]);
+        for (const kind of ['protect-unit', 'avoid-capture', 'avoid-kill']) {
+            assert(generated.some(mission => mission.kind === kind && mission.targetUnit.id === king.id),
+                `${kind} can target the threatened unit`);
+        }
+        assert(!countKind(generated, 'protect-castle'), 'A threat in another province does not threaten a Tower');
+        assert(!countKind(generated, 'protect-resource'), 'A threat in another province does not threaten a site');
+        assert(!countKind(generated, 'keep-enemies-out'), 'Unowned provinces do not threaten owned territory');
+
+        generated = sampleThreats([active('capture-castle', { castleId: castle.castleId })]);
+        assert(generated.some(mission => mission.kind === 'protect-castle' &&
+            mission.castleId === castle.castleId), 'The named Tower is protected');
+        assert(countKind(generated, 'protect-resource'), 'A site in the threatened province is eligible');
+        assert(countKind(generated, 'keep-enemies-out'), 'A threat in an owned province qualifies');
+        generated = sampleThreats([active('enter-enemy-province', { province: 0 })]);
+        assert(countKind(generated, 'avoid-player'), 'An invasion threatens player-wide avoidance');
+        assert(countKind(generated, 'protect-castle'), 'An invasion threatens assets in its destination');
+        assert(countKind(generated, 'keep-enemies-out'), 'An invasion threatens territory');
+        for (const kind of ['kill-unit', 'capture-unit', 'kill-royal', 'hold-prisoner']) {
+            generated = sampleThreats([active(kind, { targetUnit: { id: king.id } })]);
+            assert(countKind(generated, 'avoid-player') && countKind(generated, 'protect-unit'),
+                `${kind} qualifies as a threat`);
+        }
+        generated = sampleThreats([active('hold-prisoner', { targetUnit: { id: 'off-board-royal' } })]);
+        assert(countKind(generated, 'avoid-player'), 'An off-board target still threatens avoidance');
+        assert(defenses.filter(kind => kind !== 'avoid-player').every(kind => !countKind(generated, kind)),
+            'An off-board target does not threaten an arbitrary board province');
+        generated = sampleThreats([active('raid-count', { province: 0 })]);
+        assert(countKind(generated, 'protect-resource'), 'A raid threatens the resource province');
+
+        for (const threat of [
+            active('attack-player', { status: 'failed' }),
+            active('attack-player', { status: 'completed' }),
+            active('no-attack-player'),
+            active('attack-player', { targetPlayer: 3 })
+        ]) {
+            generated = sampleThreats([threat]);
+            assert(defenses.every(kind => !countKind(generated, kind)), 'Unrelated or inactive missions do not qualify');
+        }
+        generated = sampleThreats([active('attack-player')], { startRound: 13 });
+        assert(defenses.every(kind => !countKind(generated, kind)), 'Same-refresh missions are excluded');
+        state.eliminated[1] = true;
+        generated = sampleThreats([active('attack-player')]);
+        assert(defenses.every(kind => !countKind(generated, kind)), 'Eliminated opponents do not qualify');
+        state.eliminated[1] = false;
+
+        state.missionBatches = [
+            { startRound: 1, expiresRound: 12, nextMissionCount: 0, missions: [] },
+            { startRound: 1, expiresRound: 12, missions: [active('attack-player')] },
+            null, null
+        ];
+        api.finishMissionRound(12);
+        assert.equal(state.missionBatches[1].missions.length, 0, 'Refresh removes the oldest unfinished mission');
+        state.missionBatches[0].nextMissionCount = 8000;
+        api.issueMissionBatches(13, random);
+        assert(defenses.every(kind => !countKind(state.missionBatches[0].missions, kind)),
+            'Removed missions cannot create a threat');
+    }
+
+}
+
 async function run() {
+    if (process.argv.includes('--mission-generation')) {
+        context.Math.random = () => 0.5;
+        state.planningTimeSeconds = 0;
+        testMissionGeneration();
+        console.log('Mission generation checks passed');
+        return;
+    }
     context.Math.random = () => 0.5;
     document.getElementById('map-preview').innerHTML = 'old preview';
     document.getElementById('btn-random-seed').handlers.click();
@@ -164,7 +447,13 @@ async function run() {
     capitals.checked = true;
     assert.notEqual(api.getHotseatMapSignature('same-seed'), noCapitalsSignature,
         'Changing capital eligibility invalidates the hotseat preview');
+    document.getElementById('victory-points').value = '31';
+    document.getElementById('defeat-points').value = '-13';
     api.showCustomSetup([true, true, false, false], setup());
+    assert.equal(state.victoryPoints, 31, 'Saved hotseat setup uses the selected victory threshold');
+    assert.equal(state.defeatPoints, -13, 'Saved hotseat setup uses the selected defeat threshold');
+    document.getElementById('victory-points').value = '24';
+    document.getElementById('defeat-points').value = '-24';
     assert.equal(state.resourceCapitals, true);
     assert.equal(document.getElementById('custom-resource-capitals').checked, true);
     const customCapitalsSignature = api.getCustomMapSignature('same-seed');
@@ -1106,169 +1395,37 @@ async function run() {
     api.resolveObjectiveRound();
     assert(state.eliminated[0], 'Defeat remains permanent if the score recovers');
 
-    {
-        const rewardGroups = [
-            [1, ['no-attack-player', 'release-prisoner', 'no-siege-castle', 'return-unit']],
-            [2, ['attack-player', 'avoid-player', 'attack-unit', 'protect-unit', 'avoid-kill',
-                'stay-still', 'hold-nearby', 'free-prisoner', 'protect-castle', 'cancel-siege',
-                'hold-unit-group-castle', 'fallback', 'hold-province', 'enter-enemy-province']],
-            [3, ['kill-unit', 'capture-unit', 'avoid-capture', 'kill-royal', 'hold-prisoner',
-                'raid-count', 'protect-resource', 'capture-castle', 'keep-enemies-out']]
-        ];
-        for (const [points, kinds] of rewardGroups) {
-            for (const kind of kinds) {
-                assert.equal(api.MISSION_POINTS_BY_KIND[kind], points, `${kind}: difficulty-based reward`);
-            }
-        }
-        assert.equal(api.getMissionBalanceWeight(0, 0), 1);
-        assert.equal(api.getMissionBalanceWeight(0, 5), 3);
-        assert.equal(api.getMissionBalanceWeight(0, 10), 5);
-        assert.equal(api.getMissionBalanceWeight(-15, -5), 5, 'Negative totals use the same point gap');
-        assert.equal(api.getMissionBalanceWeight(0, 1000), 5, 'Large leads are capped');
-        assert.equal(api.getMissionBalanceWeight(10, 0), 1, 'Hostility toward trailing players is not boosted');
-        assert.equal(api.getMissionBalanceWeight(10, 0, true), 5);
-        assert.equal(api.getMissionBalanceWeight(0, 10, true), 1);
-        const weighted = [{ weight: 5 }, { weight: 1 }];
-        assert.equal(api.chooseWeightedMissionEntry(weighted, () => 0.8), weighted[0]);
-        assert.equal(api.chooseWeightedMissionEntry(weighted, () => 0.9), weighted[1]);
-
-        start(4);
-        state.provinceResources = Array.from({ length: 16 }, () => []);
-        for (const opponent of [2, 3, 4]) {
-            const row = (opponent - 1) * 4;
-            state.provinceResources[(opponent - 1) * 4] = [
-                { type: 'gold', productionChance: 100, row: row + 1, column: 1 }
-            ];
-            state.board[0][8].contents.push({
-                id: `captive-${opponent}`, type: 'q', player: 1,
-                originalPlayer: opponent, prisonerOf: 1
-            });
-        }
-        state.sieges = [2, 3, 4].map(opponent => ({
-            id: `siege-${opponent}`, towerSquare: [(opponent - 1) * 4, 0],
-            attackers: [{ player: 1, pieceId: 'p1-p-4' }]
-        }));
-        const hostileKinds = ['attack-player', 'attack-unit', 'kill-unit', 'capture-unit',
-            'kill-royal', 'hold-prisoner', 'raid-count', 'capture-castle', 'enter-enemy-province'];
-        const helpfulKinds = ['no-attack-player', 'no-siege-castle', 'cancel-siege', 'release-prisoner'];
-        const sample = scores => {
-            state.scores = scores;
-            state.missionBatches = scores.map(() => ({ startRound: 13, missions: [] }));
-            state.missionBatches[0] = { startRound: 1, nextMissionCount: 60000, missions: [] };
-            let seed = 97531;
-            api.issueMissionBatches(13, () => {
-                seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-                return seed / 4294967296;
-            });
-            const counts = new Map();
-            for (const mission of state.missionBatches[0].missions) {
-                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind],
-                    `${mission.kind}: generated missions use difficulty-based rewards`);
-                const target = mission.kind === 'cancel-siege'
-                    ? Number(mission.siegeId.slice(-1)) : mission.targetPlayer;
-                const key = `${mission.kind}:${target}`;
-                counts.set(key, (counts.get(key) || 0) + 1);
-                counts.set(mission.kind, (counts.get(mission.kind) || 0) + 1);
-            }
-            return counts;
-        };
-        const assertRatio = (actual, expected, message) =>
-            assert(Math.abs(actual / expected - 1) < 0.2, `${message}: got ${actual}, expected ${expected}`);
-        const tied = sample([0, 0, 0, 0]);
-        for (const kind of [...hostileKinds, ...helpfulKinds]) {
-            assertRatio(tied.get(kind) / tied.get('avoid-player'), 1, `${kind}: equal-score type odds`);
-            assertRatio(tied.get(`${kind}:2`) / tied.get(`${kind}:4`), 1, `${kind}: equal-score targets`);
-        }
-        for (const scores of [[0, 10, 0, -10], [0, -10, 0, 10]]) {
-            const counts = sample(scores);
-            const leader = scores[1] > 0 ? 2 : 4;
-            const trailing = leader === 2 ? 4 : 2;
-            for (const kind of hostileKinds) {
-                assertRatio(counts.get(`${kind}:${leader}`) / counts.get(`${kind}:3`), 5,
-                    `${kind}: leaders attract hostile targets`);
-                assertRatio(counts.get(`${kind}:${trailing}`) / counts.get(`${kind}:3`), 1,
-                    `${kind}: non-boosted targets remain possible`);
-                assertRatio(counts.get(kind) / counts.get('avoid-player'), 7 / 3,
-                    `${kind}: type weight averages target weights without compounding`);
-            }
-            for (const kind of helpfulKinds) {
-                assertRatio(counts.get(`${kind}:${trailing}`) / counts.get(`${kind}:3`), 5,
-                    `${kind}: trailing players attract helpful targets`);
-                assertRatio(counts.get(`${kind}:${leader}`) / counts.get(`${kind}:3`), 1,
-                    `${kind}: help for leaders remains possible`);
-                assertRatio(counts.get(kind) / counts.get('avoid-player'), 7 / 3,
-                    `${kind}: helpful type odds also increase`);
-            }
-        }
-        const carried = state.missionBatches[0].missions[0];
-        state.missionBatches[0].nextMissionCount = 1;
-        state.scores = [0, 0, 0, 0];
-        api.issueMissionBatches(25, () => 0);
-        assert.equal(state.missionBatches[0].missions[1], carried, 'New scores never retarget carried missions');
-        const refreshed = state.missionBatches[0];
-        api.issueMissionBatches(25, () => 0.99);
-        assert.equal(state.missionBatches[0], refreshed, 'Weighted generation remains idempotent');
-        state.activePlayers[2] = false;
-        state.eliminated[3] = true;
-        const duel = sample([0, 10, 1000, 1000]);
-        for (const kind of [...hostileKinds, ...helpfulKinds.filter(kind => kind !== 'cancel-siege')]) {
-            assert(!duel.has(`${kind}:3`), `${kind}: inactive opponents remain excluded`);
-            assert(!duel.has(`${kind}:4`), `${kind}: eliminated opponents remain excluded`);
-        }
-        assertRatio(duel.get('attack-player') / duel.get('avoid-player'), 5,
-            'A sole opponent ten points ahead boosts hostile mission weight fivefold');
-        assertRatio(duel.get('no-attack-player') / duel.get('avoid-player'), 1,
-            'Restraint toward a leader keeps neutral weight');
-    }
+    start();
+    state.victoryPoints = 24;
+    state.defeatPoints = -24;
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: 23 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -23 }];
+    let thresholdResult = api.resolveObjectiveRound();
+    assert.equal(thresholdResult.winners.length, 0);
+    assert(!state.eliminated[1], 'Default defeat threshold is not reached at -23');
+    state.objectives[0][0].points = 24;
+    state.objectives[1][0].points = -24;
+    thresholdResult = api.resolveObjectiveRound();
+    assert.deepEqual(Array.from(thresholdResult.winners), [0], 'Default victory threshold is inclusive');
+    assert(state.eliminated[1], 'Default defeat threshold is inclusive');
 
     start();
-    state.provinceResources[0] = [{ type: 'gold', productionChance: 0, row: 1, column: 1 }];
-    state.provinceResources[4] = [{ type: 'wood', productionChance: 100, row: 5, column: 1 }];
-    const kinds = new Set();
-    const towerHoldGroups = new Set();
-    let seed = 43;
-    const random = () => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 4294967296;
-    };
-    for (let i = 0; i < 200; i++) {
-        state.missionBatches = [null, null, null, null];
-        api.issueMissionBatches(1, random);
-        for (const batch of state.missionBatches.filter(Boolean)) {
-            assert.equal(batch.missions.length, 3);
-            assert.equal(batch.startRound, 1);
-            assert.equal(batch.expiresRound, 12);
-            batch.missions.forEach(mission => {
-                kinds.add(mission.kind);
-                if (mission.kind === 'hold-unit-group-castle') {
-                    towerHoldGroups.add([...mission.targetTypes].sort().join(','));
-                }
-                assert.equal(mission.points, api.MISSION_POINTS_BY_KIND[mission.kind]);
-                assert([1, 2, 3].includes(mission.points));
-                if (mission.required) assert([2, 3, 4, 6, 12].includes(mission.required) ||
-                    mission.required >= 4 && mission.required <= 8);
-                if (mission.kind === 'raid-count') assert.equal(mission.required, 4);
-                if (mission.kind === 'hold-unit-group-castle') assert.equal(mission.required, 6);
-            });
-        }
-    }
-    for (const kind of ['attack-player', 'attack-unit', 'kill-royal',
-        'hold-prisoner', 'raid-count', 'fallback', 'hold-province', 'avoid-player',
-        'protect-unit', 'protect-resource', 'protect-castle', 'kill-unit',
-        'capture-unit', 'avoid-capture', 'avoid-kill', 'no-attack-player',
-        'capture-castle', 'no-siege-castle', 'hold-unit-group-castle',
-        'enter-enemy-province', 'hold-nearby', 'stay-still', 'keep-enemies-out']) {
-        assert(kinds.has(kind), `Mission generation must include ${kind}`);
-    }
-    for (const kind of ['raid', 'raid-three', 'hold-castle', 'hold-unit-type-castle',
-        'avoid-attack-unit', 'protect-king']) {
-        assert(!kinds.has(kind), `Mission generation must no longer include ${kind}`);
-    }
-    assert(towerHoldGroups.has('k,q'));
-    assert(towerHoldGroups.has('n,p'));
-    assert(!kinds.has('defeat-player'), 'Defeat-player missions are no longer offered');
-    assert(!kinds.has('protect-player'), 'Protect-player missions are no longer offered');
-    assert(!kinds.has('take-castle'), 'Take-castle missions are no longer offered');
+    state.victoryPoints = 7;
+    state.defeatPoints = -11;
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: 6 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -10 }];
+    thresholdResult = api.resolveObjectiveRound();
+    assert.equal(thresholdResult.winners.length, 0);
+    assert(!state.eliminated[1]);
+    state.objectives[0][0].points = 7;
+    state.objectives[1][0].points = -11;
+    thresholdResult = api.resolveObjectiveRound();
+    assert.deepEqual(Array.from(thresholdResult.winners), [0]);
+    assert(state.eliminated[1], 'Custom independent thresholds apply on the boundary');
+    api.renderObjectives(0);
+    assert(document.getElementById('objectives-score').innerText.includes('Win: 7 | Defeat: -11'));
+
+    testMissionGeneration();
 
     const mission = (kind, extra = {}) => ({ kind, points: 2, status: 'active', ...extra });
     const setBatch = (index, missions, startRound = 1) => {

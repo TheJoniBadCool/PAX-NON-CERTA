@@ -7,6 +7,27 @@ function hasRequiredStartingProvinces(index) {
     return getStartingProvinceChoices(index).length === gameState.startingProvinceCount;
 }
 
+function pickBotStartingProvince(index, random = Math.random) {
+    const choices = getStartingProvinceChoices(index);
+    const claimed = gameState.activePlayers.flatMap((active, player) =>
+        active ? getStartingProvinceChoices(player) : []);
+    let available = Array.from({ length: 16 }, (_, province) => province)
+        .filter(province => !claimed.includes(province));
+    if (!available.length) throw new Error('No unclaimed starting province remains for a bot.');
+    if (!choices.length) {
+        const food = available.filter(province =>
+            getProvinceResources(gameState.provinceResources, province).some(site => site.type === 'food'));
+        if (food.length) available = food;
+    } else {
+        const distance = (a, b) => Math.max(
+            Math.abs(Math.floor(a / 4) - Math.floor(b / 4)), Math.abs(a % 4 - b % 4));
+        const nearest = province => Math.min(...choices.map(choice => distance(province, choice)));
+        const minimum = Math.min(...available.map(nearest));
+        available = available.filter(province => nearest(province) === minimum);
+    }
+    return available[Math.floor(random() * available.length)];
+}
+
 function chooseStartingProvince(index, province) {
     if (gameState.phase !== 'STARTING_POSITION' || !gameState.activePlayers[index] ||
         gameState.startingConfirmed[index]) return 'Your starting position is already locked or unavailable.';
@@ -115,6 +136,9 @@ function renderStartingPositionSelection() {
     });
     const board = document.getElementById('starting-position-board');
     renderMapPreview(board, gameState, gameState.boardSize);
+    const round = gameState.multiplayer ? Multiplayer.getStartingSelectionRound() : null;
+    const choices = getStartingProvinceChoices(startingPositionPlayer);
+    const lockedCount = round ? (round.complete ? round.number : round.number - 1) : 0;
     Array.from(board.children).forEach((square, cell) => {
         const r = Math.floor(cell / gameState.boardSize);
         const c = cell % gameState.boardSize;
@@ -122,7 +146,10 @@ function renderStartingPositionSelection() {
         const owner = gameState.activePlayers.findIndex((active, index) =>
             active && getStartingProvinceChoices(index).includes(province));
         const unavailable = gameState.startingConfirmed[startingPositionPlayer] ||
-            (owner !== -1 && owner !== startingPositionPlayer);
+            (owner !== -1 && owner !== startingPositionPlayer) ||
+            Boolean(round && (choices.indexOf(province) >= 0 && choices.indexOf(province) < lockedCount ||
+                round.complete || (owner === -1 && choices.length >= round.number &&
+                    gameState.startingProvinceCount > 1)));
         if (owner !== -1) {
             square.classList.add(`zone-p${owner + 1}`, 'starting-province-selected');
             square.style.color = PLAYERS[owner].color;
@@ -160,10 +187,14 @@ function renderStartingPositionSelection() {
     const confirmed = gameState.startingConfirmed[startingPositionPlayer];
     document.getElementById('starting-position-status').innerText = gameState.multiplayer
         ? (confirmed ? 'Confirmed. Waiting for the other players.'
-            : `Choose ${gameState.startingProvinceCount} province(s), capital first, then confirm to lock them.`)
+            : round ? (round.complete ? 'All rounds complete. Confirm your starting provinces.'
+                : choices.length >= round.number
+                    ? `Round ${round.number}: waiting for the other players.`
+                    : `Round ${round.number} of ${gameState.startingProvinceCount}: choose one province${round.number === 1 ? ' for your capital' : ''}.`)
+                : `Choose ${gameState.startingProvinceCount} province(s), capital first, then confirm to lock them.`)
         : `Assigning ${PLAYERS[startingPositionPlayer].name}: choose ${gameState.startingProvinceCount} province(s), capital first, or switch players above. Confirm when everyone is ready.`;
     document.getElementById('btn-confirm-starting-position').disabled = gameState.multiplayer
-        ? confirmed || !hasRequiredStartingProvinces(startingPositionPlayer)
+        ? confirmed || !hasRequiredStartingProvinces(startingPositionPlayer) || Boolean(round && !round.complete)
         : gameState.activePlayers.some((active, index) => active && !hasRequiredStartingProvinces(index));
 }
 

@@ -346,7 +346,8 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.board[1][4] = [{ id: 'ready', player: 1, type: 'p',
         contents: [{ id: 'ready-pawn', type: 'p' }] }];
     state.board[2][4] = [{ id: 'joining', player: 1, type: 'p',
-        contents: [{ id: 'joining-pawn', type: 'p' }, { id: 'joining-pawn-2', type: 'p' }] }];
+        contents: [{ id: 'joining-pawn', type: 'p' }, { id: 'joining-pawn-2', type: 'p' },
+            { id: 'joining-pawn-3', type: 'p' }] }];
     state.board[1][5][0].contents.push({ id: 'defender', type: 'p' });
     state.sieges = [{ id: 'joint', towerSquare: [1, 5], towerTimer: 4, attackers: [
         { pieceId: 'ready', player: 1, sourceSquare: [1, 4], timer: 0 },
@@ -499,6 +500,9 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
         'Bots avoid an equal-sized but better-equipped visible defender');
     state.board[5][5][0].contents.push({ id: 'escort', type: 'p' });
+    assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
+        'A +20% size bonus does not overcome the defender\'s +30% equipment bonus');
+    state.board[5][5][0].contents.push({ id: 'second-escort', type: 'p' });
     assert(bots.plan(state).some(order => order.pieceId === 'attacker' && order.to[1] === 6),
         'Bots engage when the actual battle calculation favors their larger army');
 }

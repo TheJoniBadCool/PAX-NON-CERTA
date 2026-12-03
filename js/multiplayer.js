@@ -638,6 +638,8 @@ const Multiplayer = (() => {
 
     function startMatch() {
         if (!isHost() || m.started) return;
+        const thresholds = readScoreThresholds('mp-');
+        if (!thresholds) return;
         const planningTime = PlanningTimer.readSettings('mp-');
         if (planningTime === null) return;
         const needed = m.roster.slice(0, m.count);
@@ -664,6 +666,7 @@ const Multiplayer = (() => {
         gameState.showResourcesToOthers = $('mp-show-resources-to-others').checked;
         gameState.startingArmy = $('mp-starting-army').value;
         gameState.startingProvinceCount = Number($('mp-starting-province-count').value);
+        Object.assign(gameState, thresholds);
         gameState.planningTimeSeconds = planningTime;
         gameState.autoBattles = $('mp-auto-battles').checked;
         m.started = true;
@@ -691,31 +694,56 @@ const Multiplayer = (() => {
     function chooseBotStartingProvinces() {
         for (let index = 0; index < m.count; index++) {
             if (!m.slots[index]?.bot || gameState.startingConfirmed[index]) continue;
-            while (!hasRequiredStartingProvinces(index)) {
-                const claimed = gameState.activePlayers.flatMap((active, player) =>
-                    active ? getStartingProvinceChoices(player) : []);
-                const available = Array.from({ length: 16 }, (_, province) => province)
-                    .filter(province => !claimed.includes(province));
-                available.sort((a, b) => getProvinceResources(gameState.provinceResources, b).length -
-                    getProvinceResources(gameState.provinceResources, a).length);
-                if (!available.length) throw new Error('No unclaimed starting province remains for a bot.');
-                const error = chooseStartingProvince(index, available[0]);
-                if (error) throw new Error(`Bot starting position: ${error}`);
-            }
-            const error = confirmStartingProvince(index);
+            const error = chooseStartingProvince(index, pickBotStartingProvince(index));
             if (error) throw new Error(`Bot starting position: ${error}`);
+            if (hasRequiredStartingProvinces(index)) {
+                const confirmationError = confirmStartingProvince(index);
+                if (confirmationError) throw new Error(`Bot starting position: ${confirmationError}`);
+            }
         }
-        if (allStartingProvincesConfirmed()) finishStartingPositionSelection();
+    }
+
+    function getStartingSelectionRound() {
+        const bots = gameState.activePlayers.flatMap((active, index) =>
+            active && m.roster[index]?.bot ? [index] : []);
+        if (!bots.length) return null;
+        const number = getStartingProvinceChoices(bots[0]).length;
+        const humans = gameState.activePlayers.flatMap((active, index) =>
+            active && !m.roster[index]?.bot ? [index] : []);
+        return {
+            number,
+            complete: number === gameState.startingProvinceCount &&
+                humans.every(index => getStartingProvinceChoices(index).length === number)
+        };
     }
 
     function handleStartingPosition(index, confirming, province) {
         if (!m.started || gameState.phase !== 'STARTING_POSITION') return;
-        const error = confirming ? confirmStartingProvince(index) : chooseStartingProvince(index, province);
+        const round = getStartingSelectionRound();
+        const choices = getStartingProvinceChoices(index);
+        const lockedCount = round ? (round.complete ? round.number : round.number - 1) : 0;
+        const removal = province === null ? choices.length - 1 : choices.indexOf(province);
+        let error = '';
+        if (round && confirming && !round.complete) {
+            error = 'Wait until every player has chosen a province in each round.';
+        } else if (round && !confirming && (round.complete ||
+            (removal >= 0 && removal < lockedCount) ||
+            (province !== null && removal < 0 && choices.length >= round.number &&
+                gameState.startingProvinceCount > 1))) {
+            error = 'Completed rounds are locked. Choose only one province per round.';
+        } else {
+            error = confirming ? confirmStartingProvince(index) : chooseStartingProvince(index, province);
+        }
         if (error) {
             if (index === m.myIndex) $('starting-position-status').innerText = error;
             else send(m.slots[index]?.conn, { type: 'notice', text: error });
             syncTo(index);
             return;
+        }
+        if (round && !confirming && !round.complete && round.number < gameState.startingProvinceCount &&
+            gameState.activePlayers.every((active, player) => !active || m.roster[player]?.bot ||
+                getStartingProvinceChoices(player).length === round.number)) {
+            chooseBotStartingProvinces();
         }
         if (allStartingProvincesConfirmed()) finishStartingPositionSelection();
         else renderStartingPositionSelection();
@@ -1371,6 +1399,8 @@ const Multiplayer = (() => {
                 missionPoints: (gameState.missionPoints || [0, 0, 0, 0])
                     .map((points, i) => i === index ? points : null),
                 scores: gameState.scores,
+                victoryPoints: gameState.victoryPoints,
+                defeatPoints: gameState.defeatPoints,
                 pendingCapture: gameState.pendingCapture ? {
                     ...gameState.pendingCapture,
                     contents: gameState.pendingCapture.contents.map(stripResourceStore)
@@ -1691,6 +1721,9 @@ const Multiplayer = (() => {
             missionBatches: game.missionBatches || [null, null, null, null],
             missionPoints: game.missionPoints || [0, 0, 0, 0],
             scores: game.scores,
+            // Older hosts without these fields still use the original ±20 rules.
+            victoryPoints: game.victoryPoints ?? 20,
+            defeatPoints: game.defeatPoints ?? -20,
             committed: message.committed,
             pendingCapture: game.pendingCapture ? {
                 ...game.pendingCapture,
@@ -2329,6 +2362,7 @@ const Multiplayer = (() => {
         getBadge,
         refreshControls,
         getMyIndex: () => m.myIndex,
+        getStartingSelectionRound,
         getPrivateChatState: () => ({ started: m.started, myIndex: m.myIndex, roster: m.roster }),
         sendPrivateMessage,
         renameMyPlayer

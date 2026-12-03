@@ -159,15 +159,18 @@
                         </div>
                         <div id="battle-candidates" class="battle-candidates"></div>
                         <details class="battle-explanation">
-                            <summary title="Win odds are each side's adjusted strength divided by the total: counted stack units, +20% per unit above the strongest opponent, King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but contributes 0.5 base strength; its defence multiplies battle weight by 1.2 (or 2.2/3.2 for upgraded Castles). The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection." aria-label="Battle rules">ⓘ</summary>
+                            <summary title="Win odds start at 50/50: add your total battle bonus and subtract the enemy's, capped at 1%–99%. Bonuses: size +20% per extra counted unit, King +20%, Queen/Bishop +10%, XP/armour +5% per level, terrain +25%, garrisoned stationary Tower +20% (upgraded +120%/+220%), minus average Routed penalty. Casualty calculations are unchanged." aria-label="Battle rules">ⓘ</summary>
                             <div>
-                                Win odds are each side's adjusted strength divided by total adjusted strength: counted stack units, +20% per unit above the strongest opponent,
-                                King +20%, Queen/Bishop +10%, XP/armour +5% per level. A garrisoned stationary Tower counts fully for stack size but adds 0.5 base strength; Tower defence multiplies winner-selection weight by ×1.2 (upgraded Castles ×2.2 or ×3.2).
-                                The increase to King/Queen/Bishop bonuses affects win odds only, not casualty odds; casualty calculations retain their previous bonuses and use a 1.35 strength curve. XP/armour also reduce casualties by 5% per level; winners receive 50% casualty protection.
+                                Win odds start at 50/50: add your total bonus and subtract the enemy's, capped at 1%–99%.
+                                Equal forces with a King, Queen, and Bishop gain +40%: 90% vs 10% against an unmodified enemy.
+                                Bonuses add together: size +20% per counted unit above the strongest opponent, King +20%, Queen/Bishop +10%, XP/armour +5% per level, eligible terrain defence +25%, and garrisoned stationary Tower +20% (upgraded Castles +120%/+220%), minus average Routed penalty.
+                                Standard stack size counts Pawns, Horses, and Towers. In elite-only battles all units count and royal bonuses do not apply.
+                                With three or more fighting sides, start with equal shares, subtract the average opposing bonus, and redistribute capped shares equally to total 100%. Prisoner-only sides have 0%; an unopposed fighting side has 100%.
+                                Casualty calculations are unchanged: previous strength bonuses and a 1.35 curve, with Tower defence ×1.2/×2.2/×3.2 and each garrisoned Tower contributing 0.5 base strength. XP/armour reduce casualties by 5% per level; winners receive 50% casualty protection.
                                 Defeated lone Queens/Kings use 60%/75% base casualty risk before battle modifiers.
                                 Defeated casualties are captured: the winner chooses Prisoner or Execute. Prisoners never fight or route.
                                 Each retreat adds Routed: -20% strength and +25 percentage points casualty risk,
-                                up to 3 stacks. Strength penalties are averaged across a stack before calculating win and casualty odds.
+                                up to 3 stacks. The average penalty is subtracted from the battle bonus and also reduces casualty strength.
                                 Routed lasts 6 playable rounds after return; another retreat refreshes the timer.
                             </div>
                         </details>
@@ -377,6 +380,12 @@
                     <label class="mp-field">Number of players
                         <select id="mp-count"><option>2</option><option>3</option><option>4</option></select>
                     </label>
+                    <label class="mp-field" for="mp-victory-points">Points to win
+                        <input id="mp-victory-points" type="number" min="1" max="9007199254740991" step="1" value="24" required>
+                    </label>
+                    <label class="mp-field" for="mp-defeat-points">Points for defeat
+                        <input id="mp-defeat-points" type="number" min="-9007199254740991" max="-1" step="1" value="-24" required>
+                    </label>
                     <div class="setup-option">
                         <label class="mp-field" for="mp-board-size">Board size
                             <select id="mp-board-size">
@@ -504,6 +513,12 @@
                     </div>
                 </div>
                 <div id="player-selection-error" style="color: #f87171; font-size: 0.8rem; min-height: 1.1rem;"></div>
+                <label class="mp-field" for="victory-points">Points to win
+                    <input id="victory-points" type="number" min="1" max="9007199254740991" step="1" value="24" required>
+                </label>
+                <label class="mp-field" for="defeat-points">Points for defeat
+                    <input id="defeat-points" type="number" min="-9007199254740991" max="-1" step="1" value="-24" required>
+                </label>
                 <div class="setup-option">
                     <label class="mp-field" for="board-size">Board size
                         <select id="board-size">
@@ -604,7 +619,8 @@
         <div class="modal-card custom-setup-card">
             <div class="modal-header"><h3>Gentleman's Agreement</h3></div>
             <div class="modal-body">
-                <p>Choose your unclaimed starting provinces. The first is your capital. Click a selected province again to deselect it.
+                <p>Choose unclaimed starting provinces; the first is your capital. Click a selected province again to deselect it.
+                    With bots, choose one province per round; completed rounds are locked.
                     Terrain and resources stay unchanged, including resources in chosen capitals.</p>
                 <div id="starting-position-players" class="player-selection-list"></div>
                 <div id="starting-position-board" class="map-preview-grid starting-position-grid"

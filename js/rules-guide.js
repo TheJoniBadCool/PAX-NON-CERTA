@@ -16,7 +16,7 @@
                         'Choose 2–4 players. Each player commands a color. Gentleman\'s Agreement is the default and lets players choose provinces before play; Random assigns distinct provinces anywhere.',
                         'Plan in secret. When everyone is ready, all moves resolve together.',
                         'Your starting castle is your capital. If it is captured, you get another random tower you own; with no towers, you are marked as a Horde.',
-                        'Complete objectives to score. Reach 20 points to win; a score of −20 eliminates you.'
+                        'Complete objectives to score. By default, reach 24 points to win; a score of −24 eliminates you. The game setup can change both thresholds.'
                     ],
                     detailed: [
                         'Choose 2–4 players and a 12×12 (default) or 16×16 board. In Corner Position, Red starts top-left, Blue top-right, Green bottom-right, and Yellow bottom-left.',
@@ -29,7 +29,7 @@
                         'Raid by occupying a resource square with a stack containing a non-prisoner Pawn or Horse. At production time, an active, non-eliminated raider receives the resource instead of the province owner; mixed stacks qualify, but prisoners alone do not. Raids go to the raider’s capital Tower; a player with no Tower stores raids on the first King in game order, or the first Queen if no King exists. Allies of the owner never raid or block production. Raiders can also collect from rebel, empty, contested, inactive, or eliminated-player provinces, but rebels cannot raid. If several eligible raiding players share a site, each successful check gives the site’s output to a randomly chosen raider. Each custom site is checked separately. Raiding changes neither ownership nor production chances, stops when no eligible raider remains, and never steals existing stockpiles. Resources on a captured King or Queen go to the capturer’s capital Tower, or their King then Queen if they have no Tower; resources held by a King or Queen killed in battle go to the winning player or players. Shared spoils are split evenly, with leftover resources awarded by larger winning army first and then player order. Combat resolves before production, and fog or forest concealment does not prevent raiding.',
                         'Allow resources in player capitals optionally adds player-owned provinces to the random placement pool without increasing the resource count or guaranteeing capitals a resource. It is always enabled for 16 resources and works with quadrant balancing. In custom maps, empty and contested provinces remain ineligible for 8/12 resources, and the resource count still uses exclusively rebel-owned provinces.',
                         'Each player has a private checklist of randomly chosen objectives. For standard generated setups, a seed recreates starting positions, Tower gates, initial levels, terrain, and resource positions. Generated resources are placed on random non-mountain squares within their provinces. Sandbox saves also preserve manually edited terrain, resources, and unit placement. A seed alone cannot recreate manual edits. Objectives and combat rolls remain random.',
-                        'Scores are checked after the whole round, including siege casualties and retreat re-entry. Players at −20 or below are eliminated together. Reach 20 or more to win. Ties share victory; if everyone is eliminated, the game is a draw.',
+                        'Scores are checked after the whole round, including siege casualties and retreat re-entry. Players at the defeat threshold or below are eliminated together. Reach the victory threshold to win. The defaults are −24 and 24. Ties share victory; if everyone is eliminated, the game is a draw.',
                         'A dead King does not by itself eliminate a player, and being the last player alive is not an automatic win.'
                     ]
                 },
@@ -160,7 +160,7 @@
                     art: 'score',
                     basic: [
                         'Check your private objective list to see how to gain or lose points.',
-                        'Reach 20 points to win. Reach −20 points to be eliminated.',
+                        'By default, reach 24 points to win or −24 to be eliminated. Both thresholds can be changed in game setup.',
                         'Objectives and their point values vary by player. Your King’s death does not automatically end your game.'
                     ],
                     detailed: [
@@ -175,8 +175,8 @@
                         'Three private missions appear at game start. Every 12 rounds, the last unfinished mission is removed and 1, 2 or 3 new missions are added at the top for 0, 1 or at least 2 completions. Completing the entire list also grants 3. Each success gives +1 or +2 permanent points; no successes incur −2 unless no mission was available. Missions can repeat or become impossible. The badge shows completed missions and currently completed objectives.',
                         'Missions can target a specific enemy unit: attack it, eliminate it, or capture it; protecting one of your own units from capture or death is also possible. Other missions involve releasing or recovering prisoners, capturing or protecting a Tower, cancelling a siege, or avoiding attacks and sieges. Breaking a “do not” mission fails it; the ordinary cycle penalty applies if no mission succeeds.',
                         'Other missions include raiding a named resource site on four non-consecutive round-ends, protecting a site from raids for the full 12-round cycle, returning a unit to your province, entering an enemy province, fallback, keeping other players’ pieces out of your territory, and staying still. You may also hold a named unit in a province or at a position no more than two squares from its starting point for four rounds, keep a Queen or King in a Tower for six consecutive rounds, keep a Pawn or Horse there for six consecutive rounds, or avoid moving a named unit for six rounds. Consecutive-round counters reset when their condition is interrupted. Raid turns count when a Pawn or Horse occupies the named site at round-end. Use a mission’s magnifying glass to highlight its targets without changing fog; a player target points to their current capital.',
-                        'Scores update after the whole round, including siege losses, returning units and resource production. Players at −20 or below are permanently eliminated together. Objective points reverse when their conditions change. Prisoners and retreating units remain alive for royal-elimination missions.',
-                        'The first player to reach 20 or more wins; simultaneous winners share victory. The last player standing must still reach 20. If all active players are eliminated, the game is a draw.'
+                        'Scores update after the whole round, including siege losses, returning units and resource production. Players at the defeat threshold or below are permanently eliminated together. Objective points reverse when their conditions change. Prisoners and retreating units remain alive for royal-elimination missions.',
+                        'Players reaching the victory threshold win; simultaneous winners share victory. The last player standing must still reach the threshold. If all active players are eliminated, the game is a draw.'
                     ]
                 },
                 {
@@ -192,6 +192,7 @@
                         'The host’s browser runs the authoritative game and should stay open. Players lock in plans; after resolution, the next round begins. Guests may reconnect with the room code from the same browser tab session.',
                         'Before starting, choose the board size, player names, and starting position: Corner Position, Custom placement, Random, or Gentleman\'s Agreement (default). Generate a map preview to see its seed; for a generated setup, entering it recreates starting positions, Tower gates, levels, and terrain. Custom placement keeps the generated map while you edit; saved sandbox maps preserve manual changes as well.',
                         'In Gentleman\'s Agreement, Start Game opens an unfogged province-selection map. Select or deselect an unclaimed province. Online, each player locks their own province with Good luck, good Sirs!; play waits for all confirmations, including disconnected players. In Hotseat, one person assigns all provinces and confirms once. Chosen provinces replace rebels with the normal army in the existing castle and remove the outside rebel Pawn. Terrain, gates, resources, and unchosen rebels stay unchanged. Resources are generated with all 16 provinces rebel-owned, and chosen capitals keep any resources even if capital resources were disabled.',
+                        'With bots, each selection round begins with the bots, followed by one choice from each human. Bots choose a random food province first, or any unclaimed province if none remain. Later they choose randomly among the nearest unclaimed provinces to their territory, including diagonal neighbors. Completed rounds are locked; disconnected humans must reconnect to choose, and everyone confirms after the final round.',
                         'Choose unit progression: all units start at level 0, or each unit gets a random experience and armour level from 1 to 3. Custom placement is an unrestricted sandbox: place or erase any armies, including rebels, paint biomes, and place resources with individual 0–100% production probabilities. Multiple resource types may share a square. No King/Queen/Tower requirements or tower-spacing checks apply. Objectives for absent units are omitted, so normal victory may be unattainable. Save/Load preserves the edited map; Reset clears only pieces. Generate Map replaces terrain/resources after confirmation. Exit to Menu leaves setup.',
                         'In Multiplayer, the host chooses the board, player count, progression, map seed, and starting position. For custom placement, use Place Pieces / Load Setup, then Use Placement to return to the lobby; the saved setup must match the room’s players. Everyone must be connected before the host can start.',
                         'During a game, use Names to edit player names (in Multiplayer, each player can edit only their own). Player cards show status, retreating units, losses, and prisoners held, including prisoners in retreating armies; the private objective panel shows only your objectives and score. Menu returns to mode selection; New Game/Play Again starts another setup, but only the Multiplayer host can restart the room. The host can skip disconnected players; eliminated players become spectators and are not asked to plan.'
@@ -234,7 +235,7 @@
                         'Joguem 2 a 4 pessoas. Cada jogador comanda uma cor e começa num canto.',
                         'Planeie em segredo. Quando todos confirmarem os planos, as jogadas são resolvidas em simultâneo.',
                         'O castelo inicial é a sua capital. Se for conquistado, recebe outra Torre aleatória; sem Torres, fica marcado como Horda.',
-                        'Cumpra objetivos para ganhar pontos. Chegue aos 20 pontos para vencer; com −20 pontos, é eliminado.'
+                        'Cumpra objetivos para ganhar pontos. Por defeito, chegue aos 24 pontos para vencer; com −24 pontos, é eliminado. Ambos os limites podem ser alterados na configuração.'
                     ],
                     detailed: [
                         'Joguem 2 a 4 pessoas num tabuleiro de 12×12 ou 16×16. O Vermelho começa no canto superior esquerdo, o Azul no superior direito, o Verde no inferior direito e o Amarelo no inferior esquerdo.',
@@ -246,7 +247,7 @@
                         'A opção de permitir recursos nas capitais inclui províncias dos jogadores no sorteio, sem aumentar o total nem garantir recursos nas capitais. Está sempre ativa com 16 recursos e funciona com o equilíbrio por quadrante. Em mapas personalizados, as províncias vazias ou disputadas continuam excluídas nos modos 8/12; o total continua a depender das províncias exclusivamente rebeldes.',
                         'Por padrão, cada recurso provincial recebe uma probabilidade aleatória fixa de produção entre 5% e 95%, indicada na descrição ao passar o cursor. O equilíbrio opcional faz com que as probabilidades em cada quadrante de canto ocupado (2×2 províncias) somem 25%, com um mínimo de 5% por recurso. Pode permitir quadrantes vazios ou exigir pelo menos um recurso em cada quadrante; esta última opção requer províncias elegíveis suficientes. Não há números de produção. A produção pode ocorrer em cada ronda, a cada 2 ou a cada 4 rondas. Cada província elegível faz um sorteio independente para dar um recurso ao proprietário atual; todos os recursos podem produzir ou falhar. Províncias rebeldes, vazias, disputadas ou de jogadores inativos ou eliminados não produzem. Os ícones evitam montanhas e continuam visíveis sob a neblina. As probabilidades mantêm-se após conquistas. As reservas começam a zero, acumulam sem limite e aparecem em privado como ícones e quantidades no cartão do jogador. Cada mapa com 8/12/16 recursos inclui uma Pedra, substituindo um recurso de Alimentos.',
                         'Cada jogador tem uma lista privada de objetivos escolhidos aleatoriamente. Nas configurações normais geradas, a semente recria as posições iniciais, os portões das Torres, os níveis iniciais e o terreno. Nas configurações personalizadas, o posicionamento e os níveis escolhidos mantêm-se; a semente gera o terreno e os portões. Os objetivos e os resultados dos combates continuam aleatórios.',
-                        'A pontuação é verificada no fim de cada ronda, incluindo as baixas dos cercos e o regresso das unidades. Os jogadores com −20 pontos ou menos são eliminados em simultâneo; só depois são atribuídos os pontos por derrotar inimigos. Chegue aos 20 pontos para vencer. Se houver vários vencedores na mesma ronda, partilham a vitória. Se todos forem eliminados, há empate.',
+                        'A pontuação é verificada no fim de cada ronda, incluindo as baixas dos cercos e o regresso das unidades. Os jogadores no limite de derrota ou abaixo são eliminados em simultâneo; só depois são atribuídos os pontos por derrotar inimigos. Alcance o limite de vitória para vencer. Por defeito, os limites são −24 e 24. Se houver vários vencedores na mesma ronda, partilham a vitória. Se todos forem eliminados, há empate.',
                         'A morte do Rei não elimina automaticamente o jogador. Ser o último sobrevivente também não garante a vitória.'
                     ]
                 },
@@ -368,14 +369,14 @@
                     art: 'score',
                     basic: [
                         'Consulte a sua lista privada de objetivos para saber como ganhar ou perder pontos.',
-                        'Chegue aos 20 pontos para vencer. Com −20 pontos, é eliminado.',
+                        'Por defeito, chegue aos 24 pontos para vencer ou aos −24 para ser eliminado. Ambos os limites podem ser alterados na configuração.',
                         'A morte do seu Rei afeta a pontuação, mas não termina automaticamente a partida.'
                     ],
                     detailed: [
                         'No início, são atribuídos objetivos aleatórios: +4 pela eliminação de um inimigo-alvo, +3 pela morte do Rei de um inimigo-alvo, +2 pela morte de uma Dama inimiga específica e +1 por controlar uma Torre ou castelo inimigo específico.',
                         'Penalizações: −4 se o seu Rei morrer e −3 por cada castelo inicial perdido. Os pontos do castelo são recuperados se voltar a controlá-lo. As unidades em retirada continuam vivas; os prisioneiros contam como vivos até serem executados.',
-                        'A pontuação é atualizada no fim da ronda, incluindo as baixas dos cercos e as unidades que regressam. Os jogadores com −20 pontos ou menos são eliminados permanentemente em simultâneo. Depois, são atribuídos os pontos por derrotar inimigos.',
-                        'Vence o primeiro jogador a chegar aos 20 pontos. Se houver vários vencedores na mesma ronda, partilham a vitória. Mesmo o último jogador tem de alcançar os 20 pontos. Se todos os jogadores ativos forem eliminados, há empate.'
+                        'A pontuação é atualizada no fim da ronda, incluindo as baixas dos cercos e as unidades que regressam. Os jogadores no limite de derrota ou abaixo são eliminados permanentemente em simultâneo. Depois, são atribuídos os pontos por derrotar inimigos.',
+                        'Vencem os jogadores que alcançam o limite de vitória. Se houver vários vencedores na mesma ronda, partilham a vitória. Mesmo o último jogador tem de alcançar o limite. Se todos os jogadores ativos forem eliminados, há empate.'
                     ]
                 },
                 {
@@ -425,7 +426,7 @@
     function illustration(art, lang) {
         const pt = lang === 'pt';
         const labels = pt ? {
-            board: ['Quatro cantos de início', 'Objetivo: 20 pontos'],
+            board: ['Quatro cantos de início', 'Objetivo padrão: 24 pontos'],
             plans: ['Cada jogador planeia', 'Planos secretos', 'Todos confirmam', 'Resolução simultânea'],
             movement: ['1 casa por jogada', 'Oito direções', 'Peões: rondas ímpares', 'Torre: imóvel'],
             merge: ['Peça aliada', 'Movimento planeado', 'Um grupo', 'Juntam-se antes do combate'],
@@ -433,10 +434,10 @@
             prisoners: ['Capturado', 'Sob custódia', 'Libertar', 'Executar'],
             terrain: ['Planície: sem bónus', 'Floresta: defesa +25%', 'Colina: defesa +25% se já ocupada', 'Montanha: intransponível'],
             siege: ['Peão inicia o cerco', 'Assalto pronto em 3 rondas', 'Torre: contador 6', 'Sem guarnição: conquista'],
-            score: ['−20: eliminado', 'Objetivos alteram a pontuação', '+20: vitória'],
+            score: ['−24: eliminado por defeito', 'Objetivos alteram a pontuação', '+24: vitória por defeito'],
             modes: ['Hotseat: um dispositivo', 'Multijogador: um dispositivo por jogador', 'Configuração: posicione as peças']
         } : {
-            board: ['Choose starting provinces', 'Goal: 20 points'],
+            board: ['Choose starting provinces', 'Default goal: 24 points'],
             plans: ['Each player plans', 'Plans stay secret', 'Everyone commits', 'Resolve simultaneously'],
             movement: ['1 square per move', 'Eight directions', 'Pawns: odd rounds', 'Tower: stationary'],
             merge: ['Friendly piece', 'Planned move', 'One stack', 'Join before combat'],
@@ -444,7 +445,7 @@
             prisoners: ['Captured', 'Held by captor', 'Release', 'Execute'],
             terrain: ['Plains: no bonus', 'Forest: +25% defence', 'Hill: +25% if held last round', 'Mountain: impassable'],
             siege: ['Pawn starts siege', 'Assault ready in 3 rounds', 'Tower: 6-count timer', 'No garrison: conquered'],
-            score: ['−20: eliminated', 'Objectives change score', '+20: victory'],
+            score: ['−24: eliminated by default', 'Objectives change score', '+24: victory by default'],
             modes: ['Hotseat: one device', 'Multiplayer: one device each', 'Setup: place your pieces']
         };
         const colors = { red: '#ef4444', blue: '#3b82f6', green: '#10b981', yellow: '#facc15' };
@@ -470,7 +471,7 @@
                     <circle cx="29" cy="127" r="7" fill="${colors.yellow}"/><circle cx="131" cy="127" r="7" fill="${colors.green}"/>
                     ${note(pt ? 'Vermelho' : 'Red', 175, 39, 'start')}${note(pt ? 'Azul' : 'Blue', 175, 62, 'start')}
                     ${note(pt ? 'Amarelo' : 'Yellow', 175, 85, 'start')}${note(pt ? 'Verde' : 'Green', 175, 108, 'start')}
-                    ${title(pt ? 'Objetivo de pontuação' : 'Score objective', 345, 45)}<text x="345" y="94" text-anchor="middle" fill="#34d399" font-size="42" font-weight="800">20</text>
+                    ${title(pt ? 'Objetivo padrão' : 'Default score objective', 345, 45)}<text x="345" y="94" text-anchor="middle" fill="#34d399" font-size="42" font-weight="800">24</text>
                     ${note(pt ? 'pontos para vencer' : 'points to win', 345, 117)}`;
                 break;
             }
@@ -568,13 +569,13 @@
             case 'score':
                 label = labels.score.join('. ');
                 drawing = `<rect x="28" y="41" width="110" height="54" rx="8" fill="#7f1d1d"/>
-                    <text x="83" y="76" text-anchor="middle" fill="white" font-size="22" font-weight="700">−20</text>
+                    <text x="83" y="76" text-anchor="middle" fill="white" font-size="22" font-weight="700">−24</text>
                     ${note(labels.score[0], 83, 119)}${arrow(145, 68, 194, 68, '#cbd5e1')}
                     <rect x="201" y="41" width="110" height="54" rx="8" fill="#334155"/>
                     <text x="256" y="76" text-anchor="middle" fill="white" font-size="22">+ / −</text>
                     ${note(labels.score[1], 256, 119)}${arrow(318, 68, 366, 68, '#34d399')}
                     <rect x="373" y="41" width="78" height="54" rx="8" fill="#065f46"/>
-                    <text x="412" y="76" text-anchor="middle" fill="white" font-size="22" font-weight="700">+20</text>
+                    <text x="412" y="76" text-anchor="middle" fill="white" font-size="22" font-weight="700">+24</text>
                     ${note(labels.score[2], 412, 119)}`;
                 break;
             case 'modes':

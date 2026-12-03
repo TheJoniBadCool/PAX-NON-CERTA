@@ -22,8 +22,9 @@ assert((battleCandidatesEl.innerHTML.match(/class="battle-candidate"/g) || []).l
 assert((battleCandidatesEl.innerHTML.match(/class="battle-unit /g) || []).length === 8,
     'Every unit must remain visible');
 assert(battleCandidatesEl.innerHTML.includes('Chance to win 50.0%'), 'Win odds must have an explanatory tooltip');
-assert(battleCandidatesEl.innerHTML.includes('Raw strength 4.00 · winner-selection weight 4.00'),
-    'Strength details must remain in a tooltip');
+assert(battleCandidatesEl.innerHTML.includes('Total battle bonus 0% · equal starting odds') &&
+    battleCandidatesEl.innerHTML.includes('Raw strength 4.00 is separate from winner odds'),
+    'The tooltip must distinguish additive winner bonuses from strength');
 assert(battleCandidatesEl.innerHTML.includes('An1 · XP +0% · armour +0% · winner casualty 5% · defeated capture 11%'),
     'Each unit must retain its name, bonuses and both casualty chances in a tooltip');
 assert(!battleCandidatesEl.innerHTML.includes('<small>'), 'Units must not repeat stat text under their icons');
@@ -41,9 +42,18 @@ const tower = candidate(1, 'r', 1, 1, 2);
 tower.isStationary = true;
 tower.contents.push(createUnit(1, 'p', 'defender'), createUnit(1, 'k', 'king'));
 renderBattleCandidates({ candidates: [tower, candidate(2, 'p', 1)] });
-for (const description of ['Stationary Tower defence ×1.2', 'XP +5%', 'Armour +10%', 'Win bonus:', 'Size advantage:']) {
+for (const description of ['Stationary Tower defence +20%', 'XP +5%', 'Armour +10%', 'Win bonus:', 'Size advantage:']) {
     assert(battleCandidatesEl.innerHTML.includes(description), `${description} must remain discoverable`);
 }
+const royalHost = candidate(1, 'n', 1);
+royalHost.contents.push(createUnit(1, 'k', 'royal-king'),
+    createUnit(1, 'q', 'royal-queen'), createUnit(1, 'b', 'royal-bishop'));
+const royalOdds = renderBattleCandidates({ candidates: [royalHost, candidate(2, 'p', 1)] });
+assert(Math.abs(royalOdds[0].probability - 0.9) < 1e-10, 'Royal bonuses must add 40 percentage points');
+assert(battleCandidatesEl.innerHTML.includes('Chance to win 90.0%') &&
+    battleCandidatesEl.innerHTML.includes('Chance to win 10.0%') &&
+    battleCandidatesEl.innerHTML.includes('Total battle bonus 40%'),
+    'The panel must display 90/10 odds and the combined bonus');
 
 const named = candidate(1, 'q', 1);
 renderBattleCandidates({ candidates: [named, candidate(2, 'p', 1)] });

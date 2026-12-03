@@ -15,12 +15,16 @@ function element() {
         },
         listeners: {},
         addEventListener(type, handler) { this.listeners[type] = handler; },
+        animate(keyframes, options) { this.animation = { keyframes, options }; return {}; },
         showModal() { this.open = true; },
         close() { this.open = false; this.listeners.close?.(); },
         remove() { this.removed = true; },
         contains(target) { return target === this || this.children.some(child => child.contains(target)); },
         setAttribute(name, value) { this[name] = value; },
         querySelector(selector) {
+            if (selector === '.province-resource') {
+                return this.children.find(child => child.className.split(' ').includes(selector.slice(1))) || null;
+            }
             if (selector === 'button[data-purchase]:not(:disabled)') {
                 return (this.html.match(/<button\b[^>]*data-purchase="[^"]+"[^>]*>/g) || [])
                     .some(tag => !/\sdisabled(?:\s|>)/.test(tag)) ? element() : null;
@@ -437,13 +441,42 @@ for (const size of [12, 16]) {
         pointerType: 'mouse', pointerId: 3, clientX: 0, clientY: 0 });
     boardEl.listeners.contextmenu({ target: square, preventDefault() {} });
     assert(unitPopupOpened, 'Right-clicking the rest of the square still opens the unit list');
+    state.provinceResources[0][1].productionUpgraded = true;
+    vm.runInContext('resourceProductionAnimations = []', context);
     api.resolveResourceProduction(4, () => 0.125);
     assert.equal(state.resources[0].food, 1);
-    assert.equal(state.resources[0].wood, 1, 'Several sites in one province produce independently');
+    assert.equal(state.resources[0].wood, 2, 'An upgraded site produces two resources');
+    assert.deepEqual(plain(vm.runInContext('resourceProductionAnimations', context)), [
+        { player: 1, type: 'food', icon: '🌾', amount: 1, row: 0, column: 0 },
+        { player: 1, type: 'wood', icon: '🪵', amount: 2, row: 0, column: 1 }
+    ], 'Successful production records its recipient, location, and quantity for the UI animation');
+    const resourcePanel = context.document.getElementById('resources-p1');
+    const resourceIcon = element();
+    const resourceStock = element();
+    resourceIcon.closest = () => resourceStock;
+    resourcePanel.querySelector = () => resourceIcon;
+    resourcePanel.classList.remove('hidden');
+    const flightsBefore = context.document.body.children.filter(child =>
+        child.className === 'resource-flight-icon').length;
+    vm.runInContext('playResourceProductionAnimations()', context);
+    assert.equal(boardEl.children[0].children.find(child =>
+        child.className.includes('province-resource')).classList.contains('resource-site-produced'), true);
+    assert(resourceStock.classList.contains('resource-stock-gathered'),
+        'The destination resource counter highlights when production is collected');
+    assert.equal(context.document.body.children.filter(child =>
+        child.className === 'resource-flight-icon').length - flightsBefore, 3,
+    'The animation creates one flying icon per resource produced');
+    const newFlights = context.document.body.children.filter(child =>
+        child.className === 'resource-flight-icon').slice(flightsBefore);
+    assert.deepEqual(newFlights.map(flight => flight.animation.options.delay), [0, 0, 900],
+        'The two icons from upgraded production fly in clearly separated passes');
+    assert.equal(vm.runInContext('resourceProductionAnimations.length', context), 0,
+        'Played production animations are removed from the pending queue');
     assert.equal(state.resources[0].gold, 0, 'Zero-percent sites never produce');
     assert.equal(state.resources[0].metal, 0, 'Fractional probability threshold remains strict');
     api.resolveResourceProduction(8, () => 0.124);
     assert.equal(state.resources[0].metal, 1);
+    vm.runInContext('resourceProductionAnimations = []', context);
     for (const invalidChance of [-1, 101, null, NaN, '50']) {
         const invalid = plain(map);
         invalid.provinceResources[0][0].productionChance = invalidChance;

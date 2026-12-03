@@ -1,6 +1,7 @@
 const MISSION_BATCH_ROUNDS = 12;
 const MISSION_BALANCE_MAX_WEIGHT = 5;
 const MISSION_BALANCE_SCORE_GAP = 10;
+const MISSION_THREAT_WEIGHT = 2;
 const MISSION_POINTS_BY_KIND = Object.freeze({
     'attack-player': 2,
     'avoid-player': 2,
@@ -84,6 +85,27 @@ function issueMissionBatches(startRound, random = Math.random) {
             square: getResourcePosition(resource, province, gameState.boardSize, gameState.biomes),
             owner: owners[province]
         })));
+    const threats = (gameState.missionBatches || []).flatMap((batch, index) => {
+        if (!batch || batch.startRound >= startRound || !gameState.activePlayers[index] ||
+            gameState.eliminated[index]) return [];
+        return batch.missions.filter(mission => mission.status === 'active' &&
+            ['attack-player', 'attack-unit', 'kill-unit', 'capture-unit', 'kill-royal',
+                'hold-prisoner', 'raid', 'raid-three', 'raid-count', 'capture-castle',
+                'enter-enemy-province']
+                .includes(mission.kind)).map(mission => {
+            const target = mission.targetUnit && units.find(entry => entry.unit.id === mission.targetUnit.id &&
+                entry.player === mission.targetPlayer && !isPrisoner(entry.unit));
+            const castle = mission.castleId && units.find(entry => entry.unit.castleId === mission.castleId &&
+                entry.player === mission.targetPlayer && !isPrisoner(entry.unit));
+            const square = target?.square || castle?.square;
+            const province = ['enter-enemy-province', 'raid', 'raid-three', 'raid-count'].includes(mission.kind)
+                ? mission.province : square && getProvinceIndex(...square, gameState.boardSize);
+            return {
+                attacker: index + 1, player: mission.targetPlayer, kind: mission.kind,
+                unitId: mission.targetUnit?.id, castleId: mission.castleId, province
+            };
+        });
+    });
     gameState.activePlayers.forEach((active, index) => {
         if (!active || gameState.eliminated[index]) return;
         const player = index + 1;
@@ -129,6 +151,26 @@ function issueMissionBatches(startRound, random = Math.random) {
             targetPlayer: isPrisoner(entry.unit) ? entry.unit.originalPlayer : entry.unit.player,
             targetUnit: unitInfo(entry)
         });
+        const playerThreats = threats.filter(threat => threat.player === player &&
+            opponents.some(other => other.id === threat.attacker));
+        const threatenedOpponents = opponents.filter(other =>
+            playerThreats.some(threat => threat.attacker === other.id));
+        const isThreatened = (province, unitId, castleId) => playerThreats.some(threat =>
+            threat.kind === 'attack-player' ||
+            unitId && threat.unitId === unitId ||
+            castleId && threat.castleId === castleId ||
+            province != null && threat.province === province);
+        const threatenedUnits = own.filter(entry => isThreatened(
+            getProvinceIndex(...entry.square, gameState.boardSize), entry.unit.id));
+        const threatenedSites = ownSites.filter(site => isThreatened(site.province));
+        const threatenedCastles = ownCastles.filter(entry => isThreatened(
+            getProvinceIndex(...entry.square, gameState.boardSize), null, entry.unit.castleId));
+        const threatenedProvinces = owners.some((owner, province) => owner === player &&
+            isThreatened(province));
+        const defensiveChoice = (targets, create) => ({
+            weight: MISSION_THREAT_WEIGHT,
+            create: () => create(choose(targets))
+        });
         const targetedChoice = (targets, getPlayer, create, helpsTarget = false) => {
             const entries = targets.map(target => {
                 const targetPlayer = getPlayer(target);
@@ -145,9 +187,10 @@ function issueMissionBatches(startRound, random = Math.random) {
         const choices = [
             ...(opponents.length ? [
                 targetedChoice(opponents, other => other.id,
-                    other => ({ kind: 'attack-player', targetPlayer: other.id })),
-                () => ({ kind: 'avoid-player', targetPlayer: choose(opponents).id })
+                    other => ({ kind: 'attack-player', targetPlayer: other.id }))
             ] : []),
+            ...(threatenedOpponents.length ? [defensiveChoice(threatenedOpponents,
+                other => ({ kind: 'avoid-player', targetPlayer: other.id }))] : []),
             ...(enemy.length ? [targetedChoice(enemy, target => target.player, target => ({
                 kind: 'attack-unit', targetPlayer: target.player, targetUnit: unitInfo(target)
             }))] : []),
@@ -184,14 +227,14 @@ function issueMissionBatches(startRound, random = Math.random) {
             ...(enemySites.length ? [targetedChoice(enemySites, site => site.owner, site => ({
                 kind: 'raid-count', ...siteInfo(site), required: 4, turns: 0
             }))] : []),
-            ...(ownSites.length ? [() => ({ kind: 'protect-resource', ...siteInfo(choose(ownSites)) })] : []),
-            ...(ownCastles.length ? [() => {
-                const castle = choose(ownCastles);
+            ...(threatenedSites.length ? [defensiveChoice(threatenedSites,
+                site => ({ kind: 'protect-resource', ...siteInfo(site) }))] : []),
+            ...(threatenedCastles.length ? [defensiveChoice(threatenedCastles, castle => {
                 return {
                     kind: 'protect-castle', castleId: castle.unit.castleId,
                     castleName: `your Tower (${coordsToNotation(...castle.square)})`
                 };
-            }] : []),
+            })] : []),
             ...(enemyCastles.length ? [targetedChoice(enemyCastles, castle => castle.player, castle => {
                 return { kind: 'capture-castle', targetPlayer: castle.player,
                     castleId: castle.unit.castleId, square: castle.square,
@@ -227,8 +270,9 @@ function issueMissionBatches(startRound, random = Math.random) {
                         required: 6, streak: 0
                     };
                 }) : []),
+            ...(threatenedUnits.length ? [defensiveChoice(threatenedUnits,
+                target => ({ kind: 'protect-unit', targetUnit: unitInfo(target) }))] : []),
             ...(own.length ? [
-                () => ({ kind: 'protect-unit', targetUnit: unitInfo(choose(own)) }),
                 () => {
                     const shuffled = [...own];
                     const selected = [shuffled.splice(Math.floor(random() * shuffled.length), 1)[0]];
@@ -243,9 +287,11 @@ function issueMissionBatches(startRound, random = Math.random) {
                         required: 4 + Math.floor(random() * 5), streak: 0 };
                 }
             ] : []),
+            ...(threatenedUnits.length ? [
+                defensiveChoice(threatenedUnits, target => ({ kind: 'avoid-capture', targetUnit: unitInfo(target) })),
+                defensiveChoice(threatenedUnits, target => ({ kind: 'avoid-kill', targetUnit: unitInfo(target) }))
+            ] : []),
             ...(own.length ? [
-                () => ({ kind: 'avoid-capture', targetUnit: unitInfo(choose(own)) }),
-                () => ({ kind: 'avoid-kill', targetUnit: unitInfo(choose(own)) }),
                 ...(() => {
                     const destinations = owners.flatMap((owner, province) => owner === player
                         ? [province] : []);
@@ -287,10 +333,11 @@ function issueMissionBatches(startRound, random = Math.random) {
                         lastSquare: [...target.square], required: 6, streak: 0 };
                 }
             ] : []),
-            ...(owners.some(owner => owner === player) &&
+            ...(threatenedProvinces &&
                 !units.some(entry => opponents.some(other => other.id === entry.player) &&
                     owners[getProvinceIndex(...entry.square, gameState.boardSize)] === player)
-                ? [() => ({ kind: 'keep-enemies-out', required: MISSION_BATCH_ROUNDS, streak: 0 })] : []),
+                ? [{ weight: MISSION_THREAT_WEIGHT,
+                    create: () => ({ kind: 'keep-enemies-out', required: MISSION_BATCH_ROUNDS, streak: 0 }) }] : []),
         ].map(choice => typeof choice === 'function' ? { weight: 1, create: choice } : choice);
         const batch = gameState.missionBatches[index];
         if (batch && batch.startRound === startRound) return;

@@ -43,9 +43,29 @@ const api = vm.runInContext(`({
     state: gameState, createStartingBoard, initBoard, getProvinceIndex, getTowerGate, getPieceContents,
     chooseStartingProvince, confirmStartingProvince, applyStartingProvinces,
     allStartingProvincesConfirmed, renderStartingPositionSelection, finishStartingPositionSelection,
-    initializeCapitals, getProvinceOwners, getStartingProvinceChoices
+    initializeCapitals, getProvinceOwners, getStartingProvinceChoices, pickBotStartingProvince
 })`, context);
 const copy = value => JSON.parse(JSON.stringify(value));
+api.state.activePlayers = [true, true, true, true];
+api.state.provinceResources = Array(16).fill(null);
+api.state.provinceResources[2] = { type: 'food' };
+api.state.provinceResources[11] = [{ type: 'gold' }, { type: 'food' }];
+assert.equal(api.pickBotStartingProvince(0, () => 0), 2);
+assert.equal(api.pickBotStartingProvince(0, () => 0.999), 11,
+    'Bot capitals are randomly selected among food provinces, including multiple-site provinces');
+api.state.startingProvinces[1] = 2;
+api.state.startingProvinces[2] = 11;
+assert.equal(api.pickBotStartingProvince(0, () => 0.999), 15,
+    'When all food is claimed, bots pick a random unclaimed province');
+api.state.startingProvinces = [0, 1, 4, 5];
+api.state.startingProvinceExtras = [[], [2, 6], [8, 9], [10]];
+assert.equal(api.pickBotStartingProvince(0, () => 0), 3,
+    'When no adjacent province is free, bots choose among the nearest provinces');
+api.state.startingProvinces = [0, null, null, null];
+api.state.startingProvinceExtras = [[], [], [], []];
+assert.equal(api.pickBotStartingProvince(0, () => 0.999), 5,
+    'Diagonal provinces count as adjacent and ties are random');
+api.state.reset();
 const castleProvince = (board, player) => {
     for (let r = 0; r < board.length; r++) {
         for (let c = 0; c < board.length; c++) {
@@ -324,4 +344,37 @@ for (const count of [0, 5, 1.5, '2']) {
     assert.throws(() => api.createStartingBoard([true, true, true, true], 12, 'invalid',
         null, 'zero', '16', 'off', true, null, 'corner', 'default', count), /Starting provinces/);
 }
+api.state.reset();
+api.state.activePlayers = [true, true, false, false];
+api.state.startingProvinceCount = 2;
+api.state.startingPosition = 'agreement';
+api.initBoard(null, 12, 'bot-round-ui');
+api.state.multiplayer = true;
+api.state.phase = 'STARTING_POSITION';
+api.state.startingProvinces = [0, 1, null, null];
+api.state.startingProvinceExtras = [[], [2], [], []];
+let selectionRound = { number: 2, complete: false };
+context.Multiplayer = {
+    getMyIndex: () => 0,
+    getStartingSelectionRound: () => selectionRound,
+    requestStartingProvince() {}, requestStartingConfirmation() {}
+};
+api.renderStartingPositionSelection();
+let selectionBoard = document.getElementById('starting-position-board');
+const provinceSquare = province => selectionBoard.children.find(child =>
+    child.attributes['aria-label'].includes(`Province ${province + 1}`));
+assert.equal(provinceSquare(0).attributes['aria-disabled'], 'true', 'Earlier choices are shown as locked');
+assert.equal(provinceSquare(3).attributes['aria-disabled'], 'false', 'Unclaimed provinces remain selectable');
+assert(document.getElementById('starting-position-status').innerText.includes('Round 2 of 2'));
+api.state.startingProvinceExtras[0] = [3];
+api.renderStartingPositionSelection();
+selectionBoard = document.getElementById('starting-position-board');
+assert.equal(provinceSquare(3).attributes['aria-disabled'], 'false', 'Current choice can be revised while waiting');
+assert.equal(provinceSquare(4).attributes['aria-disabled'], 'true', 'Only one choice is allowed per round');
+assert(document.getElementById('btn-confirm-starting-position').disabled);
+selectionRound = { number: 2, complete: true };
+api.renderStartingPositionSelection();
+selectionBoard = document.getElementById('starting-position-board');
+assert.equal(provinceSquare(3).attributes['aria-disabled'], 'true', 'Final choices lock when the round completes');
+assert.equal(document.getElementById('btn-confirm-starting-position').disabled, false);
 console.log('Starting position generation, selection and hotseat checks passed.');

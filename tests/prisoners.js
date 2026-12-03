@@ -91,6 +91,22 @@ async function fight(candidates, target = [8, 8], sally = false) {
     return { result };
 }
 async function run() {
+    for (const [winnerRoll, expectedPlayer] of [[0.899999, 1], [0.9, 2]]) {
+        reset();
+        const host = { ...piece(1, ['n', 'k', 'q', 'b'].map(type =>
+            api.createUnit(1, type, `bonus-${type}`))), from: [8, 7], to: [8, 8] };
+        const rebel = { ...piece(2, [api.createUnit(2, 'p', 'bonus-enemy')]),
+            from: [8, 8], to: [8, 8], isStationary: true };
+        state.board[8][7] = host;
+        state.board[8][8] = rebel;
+        let rolls = 0;
+        context.Math.random = () => rolls++ === 0 ? winnerRoll : 0.99;
+        const battle = await fight([host, rebel]);
+        assert.equal(state.board[8][8].player, expectedPlayer,
+            'Winner rolls must use the additive 90/10 odds');
+        elements.get('btn-proceed-battle').onclick();
+        await battle.result;
+    }
     reset();
     const prisoner = captive();
     const fighter = unit(1, 'q', 'fighter');

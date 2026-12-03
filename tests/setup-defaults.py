@@ -52,6 +52,10 @@ for prefix in ("", "mp-"):
         assert "checked" in controls.inputs[prefix + control][0], (prefix, control)
     duration = controls.inputs[prefix + "planning-time"][0]
     assert duration["value"] == "40" and "disabled" not in duration
+    for control, value in (("victory-points", "24"), ("defeat-points", "-24")):
+        field = controls.inputs[prefix + control][0]
+        assert field["type"] == "number" and field["value"] == value and field["step"] == "1"
+        assert "required" in field
     assert "checked" not in controls.inputs[prefix + "auto-battles"][0]
     progression = controls.inputs["mp-progression" if prefix else "progression-mode"]
     assert [item["value"] for item in progression if "checked" in item] == ["zero"]

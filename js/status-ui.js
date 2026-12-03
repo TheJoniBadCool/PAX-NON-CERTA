@@ -120,7 +120,8 @@ function renderObjectives() {
     if (!visible) return;
     const index = gameState.turnIndex;
     document.getElementById('objectives-title').innerText = `${PLAYERS[index].name} objectives and missions`;
-    document.getElementById('objectives-score').innerText = `${gameState.scores[index]} pts | Win: 20 | Defeat: -20`;
+    document.getElementById('objectives-score').innerText =
+        `${gameState.scores[index]} pts | Win: ${gameState.victoryPoints} | Defeat: ${gameState.defeatPoints}`;
     rows.innerHTML = gameState.objectives[index].map(objective => `
         <li class="objective-item${objective.completed ? ' objective-completed' : ''}">
             <input type="checkbox" disabled ${objective.completed ? 'checked' : ''} aria-label="${escapeHtml(getObjectiveLabel(objective, index + 1))}">
@@ -293,7 +294,7 @@ function updatePlayerCards() {
             (i === gameState.turnIndex || gameState.showResourcesToOthers);
         resources.classList.toggle('hidden', !resourcesVisible);
         resources.innerHTML = resourcesVisible ? RESOURCE_TYPES.map(resource =>
-            `<span class="resource-stock" title="${resource.label}" aria-label="${resource.label}: ${gameState.resources[i][resource.key]}"><span aria-hidden="true">${resource.icon}</span><span>${gameState.resources[i][resource.key]}</span></span>`
+            `<span class="resource-stock" title="${resource.label}" aria-label="${resource.label}: ${gameState.resources[i][resource.key]}"><span class="resource-stock-icon" data-resource-icon="${resource.key}" aria-hidden="true">${resource.icon}</span><span>${gameState.resources[i][resource.key]}</span></span>`
         ).join('') : '';
         const purchases = document.getElementById(`resource-purchases-p${i + 1}`);
         const showShop = currentPlayerCanManage && !gameState.eliminated[i] &&
@@ -311,6 +312,7 @@ function updatePlayerCards() {
         renderPlayerDiplomacy(i);
     }
     if (typeof PrivateChat !== 'undefined') PrivateChat.renderButtons();
+    playResourceProductionAnimations();
     const p = PLAYERS[gameState.turnIndex];
     activePlayerNameEl.innerText = gameState.multiplayer
         ? `You are ${p.name} (Player ${p.id})`

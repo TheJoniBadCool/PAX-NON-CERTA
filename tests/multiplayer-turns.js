@@ -27,6 +27,11 @@ function element() {
             toggle: (value, force) => force ? classes.add(value) : classes.delete(value)
         },
         addEventListener: (event, handler) => { handlers[event] = handler; },
+        reportValidity() {
+            const number = Number(this.value);
+            return this.value !== '' && Number.isSafeInteger(number) &&
+                (this.isDefeat ? number < 0 : number > 0);
+        },
         append(...items) { this.children.push(...items); },
         appendChild(item) { this.children.push(item); }, remove() {},
         setAttribute(name, value) { this[name] = value; }
@@ -267,14 +272,14 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/game-state.js')}
     ${readSource('js/diplomacy-rules.js')}
-    return { isMercenaryActionBlocked, isPlayerImmobilized, createDiplomacyState, getDiplomacyPair, getPendingAllianceRequests, applyDiplomacyAction,
+    return { readScoreThresholds, isMercenaryActionBlocked, isPlayerImmobilized, createDiplomacyState, getDiplomacyPair, getPendingAllianceRequests, applyDiplomacyAction,
         getPendingResourceTrades, hasPendingPlayerRequests, applyResourceTradeAction };
 }`)(ctx));
 state.diplomacy = ctx.createDiplomacyState();
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/starting-position.js')}
     return { chooseStartingProvince, confirmStartingProvince, allStartingProvincesConfirmed,
-        getStartingProvinceChoices, hasRequiredStartingProvinces };
+        getStartingProvinceChoices, hasRequiredStartingProvinces, pickBotStartingProvince };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/setup-utils.js')}
@@ -339,6 +344,9 @@ async function run() {
     document.getElementById('mp-starting-army').value = 'full';
     document.getElementById('mp-starting-province-count').value = '1';
     document.getElementById('mp-auto-battles').checked = true;
+    document.getElementById('mp-victory-points').value = '31';
+    document.getElementById('mp-defeat-points').value = '-13';
+    document.getElementById('mp-defeat-points').isDefeat = true;
     document.getElementById('btn-mp-create').handlers.click();
     await Promise.resolve();
 
@@ -346,6 +354,14 @@ async function run() {
     relay.handlers.connection(guest);
     guest.emit('data', { type: 'join', name: 'Guest' });
     const setupMode = document.getElementById('mp-setup-mode');
+    document.getElementById('mp-victory-points').value = '0';
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(starts === 0 && !state.multiplayer, 'Invalid victory threshold prevents starting');
+    document.getElementById('mp-victory-points').value = '31';
+    document.getElementById('mp-defeat-points').value = '0';
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(starts === 0 && !state.multiplayer, 'Invalid defeat threshold prevents starting');
+    document.getElementById('mp-defeat-points').value = '-13';
     setupMode.value = 'custom';
     setupMode.handlers.change();
     assert(!document.getElementById('mp-custom-options').classList.contains('hidden'),
@@ -505,6 +521,9 @@ async function run() {
     ];
     guest.emit('data', { type: 'join', name: 'Guest' });
     const sync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(state.victoryPoints === 31 && state.defeatPoints === -13 &&
+        sync.game.victoryPoints === 31 && sync.game.defeatPoints === -13,
+        'Host thresholds are applied and included in guest snapshots');
     assert(state.autoBattles && sync.game.autoBattles,
         'The host-selected automatic battle mode is included in reconnect snapshots');
     document.getElementById('battle-countdown').innerText = 'Battle starts in 4s';
@@ -1325,10 +1344,12 @@ async function run() {
     setupMode.handlers.change();
     provinceCount.value = '1';
     provinceCount.handlers.change();
+    state.provinceResources = Array(16).fill(null);
+    state.provinceResources[6] = { type: 'food' };
     document.getElementById('btn-mp-generate-map').handlers.click();
     document.getElementById('btn-mp-start').handlers.click();
-    assert(starts === 5 && state.startingConfirmed[1] && !state.startingConfirmed[0],
-        'Bots select and confirm their starting province in agreement mode');
+    assert(starts === 5 && state.startingConfirmed[1] && state.startingProvinces[1] === 6 &&
+        !state.startingConfirmed[0], 'Bots select a food province and confirm in agreement mode');
     const humanProvince = state.startingProvinces[1] === 0 ? 1 : 0;
     multiplayer.requestStartingProvince(humanProvince);
     multiplayer.requestStartingConfirmation();
@@ -1413,6 +1434,103 @@ async function run() {
     ctx.PlanningTimer.stop();
     state.phase = 'GAME_OVER';
     multiplayer.onNewGameRequested();
+
+    provinceCount.value = '4';
+    provinceCount.handlers.change();
+    state.provinceResources = Array(16).fill(null);
+    state.provinceResources[6] = { type: 'food' };
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(state.startingProvinces[1] === 6 && !state.startingConfirmed[1] &&
+        state.startingProvinceExtras[1].length === 0, 'Bots choose only one province before humans');
+    for (let round = 1; round <= 4; round++) {
+        const botChoices = ctx.getStartingProvinceChoices(1);
+        assert(botChoices.length === round, 'Each bot chooses exactly once per round');
+        const claimed = state.activePlayers.flatMap((active, index) =>
+            active ? ctx.getStartingProvinceChoices(index) : []);
+        const human = Array.from({ length: 16 }, (_, index) => index).find(index => !claimed.includes(index));
+        if (round > 1) {
+            const oldCapital = state.startingProvinces[0];
+            multiplayer.requestStartingProvince(oldCapital);
+            assert(state.startingProvinces[0] === oldCapital, 'Earlier rounds remain locked');
+        }
+        multiplayer.requestStartingProvince(human);
+        assert(ctx.getStartingProvinceChoices(0).length === round, 'Humans choose one province per round');
+        if (round < 4) {
+            const newBotChoices = ctx.getStartingProvinceChoices(1);
+            const next = newBotChoices.at(-1);
+            const distance = (a, b) => Math.max(Math.abs(Math.floor(a / 4) - Math.floor(b / 4)),
+                Math.abs(a % 4 - b % 4));
+            const free = Array.from({ length: 16 }, (_, index) => index)
+                .filter(index => !claimed.includes(index) && index !== human);
+            const nearest = province => Math.min(...botChoices.map(choice => distance(province, choice)));
+            assert(newBotChoices.length === round + 1 &&
+                nearest(next) === Math.min(...free.map(nearest)),
+            'The next bot province is adjacent or as close as possible to its existing territory');
+        }
+    }
+    assert(state.startingConfirmed[1] && !state.startingConfirmed[0], 'Bots confirm only after their final pick');
+    multiplayer.requestStartingProvince(null);
+    assert(ctx.getStartingProvinceChoices(0).length === 4, 'The final completed round is locked');
+    multiplayer.requestStartingConfirmation();
+    assert(state.phase === 'PLANNING', 'All rounds and human confirmation finish agreement');
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+
+    document.getElementById('mp-count').handlers.change({ target: { value: '4' } });
+    provinceCount.value = '2';
+    provinceCount.handlers.change();
+    const secondHuman = new FakeConnection('second-human');
+    relay.handlers.connection(secondHuman);
+    secondHuman.emit('data', { type: 'join', name: 'Second human' });
+    rows = roster.children.slice(-4);
+    rows[3].children[2].handlers.click();
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(ctx.getStartingProvinceChoices(1).length === 1 && ctx.getStartingProvinceChoices(3).length === 1,
+        'Each bot chooses exactly one province before humans');
+    const gameId = secondHuman.sent.filter(message => message.type === 'sync').at(-1).gameId;
+    const freeProvince = () => {
+        const claimed = state.activePlayers.flatMap((active, index) =>
+            active ? ctx.getStartingProvinceChoices(index) : []);
+        return Array.from({ length: 16 }, (_, index) => index).find(index => !claimed.includes(index));
+    };
+    multiplayer.requestStartingProvince(freeProvince());
+    const firstChoice = state.startingProvinces[0];
+    multiplayer.requestStartingProvince(freeProvince());
+    assert(ctx.getStartingProvinceChoices(0).length === 1 && ctx.getStartingProvinceChoices(1).length === 1,
+        'A human cannot pick twice or advance the bots while another human is choosing');
+    multiplayer.requestStartingProvince(null);
+    assert(state.startingProvinces[0] === null, 'The current round can be revised before everyone chooses');
+    multiplayer.requestStartingProvince(firstChoice);
+    secondHuman.emit('data', { type: 'starting-province', gameId, province: freeProvince() });
+    assert(ctx.getStartingProvinceChoices(1).length === 2 && ctx.getStartingProvinceChoices(3).length === 2,
+        'The next round gives each bot one choice after every human chooses');
+    secondHuman.close();
+    multiplayer.requestStartingProvince(freeProvince());
+    multiplayer.requestStartingConfirmation();
+    assert(!state.startingConfirmed[0] && state.phase === 'STARTING_POSITION',
+        'A disconnected human is not skipped and confirmation waits for the final round');
+    const rejoined = new FakeConnection('second-human');
+    relay.handlers.connection(rejoined);
+    rejoined.emit('data', { type: 'join', name: 'Second human' });
+    const restored = rejoined.sent.filter(message => message.type === 'sync').at(-1);
+    assert(restored.game.startingProvinceExtras[1].length === 1 &&
+        restored.game.startingProvinces[2] !== null && restored.roster[1].bot,
+    'Rejoining restores bot and human selections for the active round');
+    rejoined.emit('data', { type: 'starting-province', gameId, province: freeProvince() });
+    multiplayer.requestStartingConfirmation();
+    assert(state.phase === 'STARTING_POSITION', 'The host confirmation waits for the other human');
+    rejoined.emit('data', { type: 'starting-confirm', gameId });
+    assert(state.phase === 'PLANNING', 'Both humans confirm after the final round');
+    state.phase = 'GAME_OVER';
+    multiplayer.onNewGameRequested();
+    rejoined.close();
+    rows = roster.children.slice(-4);
+    rows[3].children[2].handlers.click();
+    document.getElementById('mp-count').handlers.change({ target: { value: '2' } });
+    provinceCount.value = '1';
+    provinceCount.handlers.change();
 
     setupMode.value = 'random';
     setupMode.handlers.change();
@@ -1848,7 +1966,11 @@ async function run() {
     await Promise.resolve();
     state.fogSight = 'small';
     state.horde[1] = false;
+    state.victoryPoints = 1;
+    state.defeatPoints = -1;
     relay.connection.emit('data', sync);
+    assert(state.victoryPoints === 31 && state.defeatPoints === -13,
+        'Guests restore the host thresholds from the snapshot');
     assert(state.fogSight === 'large', 'A guest must restore the host-selected fog sight from a snapshot');
     assert(state.autoBattles, 'A guest restores the automatic battle setting from the host');
     relay.connection.emit('data', { type: 'battle', visible: true, candidates: '', result: 'Ready',
@@ -1965,7 +2087,11 @@ async function run() {
     assert(state.selectedSquare !== null, 'Repeated release snapshots must not keep clearing guest selections');
     const oldSnapshot = { ...sync, game: { ...sync.game } };
     delete oldSnapshot.game.fogSight;
+    delete oldSnapshot.game.victoryPoints;
+    delete oldSnapshot.game.defeatPoints;
     relay.connection.emit('data', oldSnapshot);
+    assert(state.victoryPoints === 20 && state.defeatPoints === -20,
+        'Older hosts without thresholds use their original score rules');
     assert(state.fogSight === 'medium', 'Older snapshots must retain the original Medium sight rules');
     relay.connection.emit('data', sync);
     assert(state.fogSight === 'large', 'Reconnecting guests must restore the host-selected fog sight');

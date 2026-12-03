@@ -53,6 +53,8 @@ class GameState {
         this.objectives = [[], [], [], []];
         this.builderProgress = [1, 2, 3, 4].map(() => ({ castles: [], resources: [] }));
         this.scores = [0, 0, 0, 0];
+        this.victoryPoints = 24;
+        this.defeatPoints = -24;
         this.missionBatches = [null, null, null, null];
         this.missionPoints = [0, 0, 0, 0];
         this.pendingCapture = null;
@@ -81,6 +83,13 @@ class GameState {
         this.nextMercenaryAuctionId = 1;
         this.mercenaryPlanRevisions = [0, 0, 0, 0];
     }
+}
+
+function readScoreThresholds(prefix = '') {
+    const victory = document.getElementById(`${prefix}victory-points`);
+    const defeat = document.getElementById(`${prefix}defeat-points`);
+    if (!victory.reportValidity() || !defeat.reportValidity()) return null;
+    return { victoryPoints: Number(victory.value), defeatPoints: Number(defeat.value) };
 }
 
 function isMercenaryActionBlocked(player) {

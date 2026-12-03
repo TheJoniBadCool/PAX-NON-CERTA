@@ -71,7 +71,7 @@ const enemy = candidate([api.createUnit(2, 'p', 'enemy')], 2);
 let data = api.getBattleCandidateData({ candidates: [candidate([routedPawn]), enemy] });
 close(data[0].rawWeight, 0.8);
 close(data[0].weight, 0.8);
-close(data[0].probability, 0.8 / 1.8);
+close(data[0].probability, 0.30);
 close(data[0].casualtyWeight, Math.pow(0.8, 1.35));
 const linearHost = candidate([unit('p', 'linear-pawn'), unit('k', 'linear-king'), unit('q', 'linear-queen')]);
 linearHost.contents[0].experience = 2;
@@ -81,15 +81,15 @@ linearYellow.contents[0].experience = 2;
 data = api.getBattleCandidateData({ candidates: [linearHost, linearYellow] });
 close(data[0].rawWeight, 1.45);
 close(data[1].rawWeight, 1.10);
-close(data[0].probability, 1.45 / (1.45 + 1.10));
-close(data[1].probability, 1.10 / (1.45 + 1.10));
+close(data[0].probability, 0.85);
+close(data[1].probability, 0.15);
 const battlePawn = unit('p', 'battle-pawn');
 const kingData = api.getBattleCandidateData({
     candidates: [candidate([battlePawn, unit('k', 'battle-king')]), enemy]
 });
 close(kingData[0].winBonus, 0.20);
 close(kingData[0].rawWeight, 1.20);
-assert(kingData[0].probability > 0.5, 'King bonus must improve win odds');
+close(kingData[0].probability, 0.70);
 close(kingData[0].casualtyProbability, Math.pow(1.10, 1.35) / (Math.pow(1.10, 1.35) + 1));
 close(kingData[1].casualtyProbability, 1 / (Math.pow(1.10, 1.35) + 1));
 for (const type of ['q', 'b']) {
@@ -98,8 +98,72 @@ for (const type of ['q', 'b']) {
     });
     close(bonusData[0].winBonus, 0.10);
     close(bonusData[0].rawWeight, 1.10);
-    assert(bonusData[0].probability > 0.5, `${type} bonus must improve win odds`);
+    close(bonusData[0].probability, 0.60);
     close(bonusData[0].casualtyProbability, Math.pow(1.05, 1.35) / (Math.pow(1.05, 1.35) + 1));
+}
+const royalHost = candidate([unit('n', 'host-horse'), unit('k', 'host-king'),
+    unit('q', 'host-queen'), unit('b', 'host-bishop')]);
+data = api.getBattleCandidateData({ candidates: [royalHost, enemy] });
+close(data[0].totalBonus, 0.40);
+close(data[0].probability, 0.90);
+close(data[1].probability, 0.10);
+const opposingBonus = candidate([api.createUnit(2, 'p', 'opposing-pawn'),
+    api.createUnit(2, 'k', 'opposing-king')], 2);
+data = api.getBattleCandidateData({ candidates: [royalHost, opposingBonus] });
+close(data[0].probability, 0.70);
+close(data[1].probability, 0.30);
+data = api.getBattleCandidateData({ candidates: [royalHost,
+    { ...royalHost, player: 2, pieceId: 'equal-bonus-enemy' }] });
+close(data[0].probability, 0.50);
+close(data[1].probability, 0.50);
+for (const modifier of ['experience', 'armour']) {
+    const upgraded = unit('p', modifier);
+    upgraded[modifier] = 2;
+    data = api.getBattleCandidateData({ candidates: [candidate([upgraded]), enemy] });
+    close(data[0].probability, 0.60);
+}
+data = api.getBattleCandidateData({ candidates: [
+    { ...candidate([unit('p', 'forest-defender')]), terrainBonus: 0.25 }, enemy
+] });
+close(data[0].probability, 0.75);
+const larger = candidate(Array.from({ length: 5 }, (_, i) => unit('p', `large-${i}`)));
+data = api.getBattleCandidateData({ candidates: [larger, enemy] });
+close(data[0].probability, 0.99);
+close(data[1].probability, 0.01);
+data = api.getBattleCandidateData({ candidates: [enemy, larger] });
+close(data[0].probability, 0.01);
+close(data[1].probability, 0.99);
+data = api.getBattleCandidateData({ candidates: [
+    candidate([unit('q', 'elite-queen')]), candidate([unit('k', 'elite-king')], 2)
+] });
+close(data[0].probability, 0.50);
+close(data[1].probability, 0.50);
+const prisonerOnly = candidate([{ ...unit('k', 'captive-king'), prisonerOf: 1 }]);
+data = api.getBattleCandidateData({ candidates: [prisonerOnly, enemy] });
+close(data[0].probability, 0);
+close(data[1].probability, 1);
+data = api.getBattleCandidateData({ candidates: [prisonerOnly] });
+close(data[0].probability, 0);
+data = api.getBattleCandidateData({ candidates: [candidate([unit('q', 'unescorted')]), enemy] });
+close(data[0].probability, 0.40, 'Unescorted elite can fight, despite zero standard stack size');
+for (const count of [3, 4]) {
+    const sides = Array.from({ length: count }, (_, i) =>
+        candidate([api.createUnit(i + 1, 'p', `multi-${i}`)], i + 1));
+    data = api.getBattleCandidateData({ candidates: sides });
+    data.forEach(entry => close(entry.probability, 1 / count));
+    sides[0].terrainBonus = 0.10;
+    data = api.getBattleCandidateData({ candidates: sides });
+    close(data[0].probability, 1 / count + 0.10);
+    data.slice(1).forEach(entry => close(entry.probability, 1 / count - 0.10 / (count - 1)));
+    sides[0].terrainBonus = 3;
+    data = api.getBattleCandidateData({ candidates: sides });
+    close(data[0].probability, 1 - 0.01 * (count - 1));
+    data.slice(1).forEach(entry => close(entry.probability, 0.01));
+    sides[1].terrainBonus = 3;
+    data = api.getBattleCandidateData({ candidates: sides });
+    close(data[0].probability, (1 - 0.01 * (count - 2)) / 2);
+    close(data[1].probability, data[0].probability);
+    close(data.reduce((sum, entry) => sum + entry.probability, 0), 1);
 }
 const attackingPawns = candidate([unit('p', 'attacker-1'), unit('p', 'attacker-2')]);
 const defendingTower = api.createUnit(2, 'r', 'defending-tower');
@@ -109,9 +173,7 @@ const towerGarrison = {
 };
 const towerBattle = () => api.getBattleCandidateData({ candidates: [attackingPawns, towerGarrison] });
 let towerData = towerBattle();
-close(towerData[0].probability, 2 / (2 + 1.5 * 1.2));
-assert.ok(Math.abs(towerData[0].probability - (2 / 3.8)) < 1e-10,
-    'Two Pawns should have about 52.6% win odds against an unupgraded Tower and Pawn');
+close(towerData[0].probability, 0.30);
 close(towerData[0].casualtyProbability, Math.pow(2, 1.35) /
     (Math.pow(2, 1.35) + Math.pow(1.5, 1.35) * 1.2));
 assert.equal(towerData[1].stackSize, 2, 'The Tower still counts fully for stack size advantage');
@@ -125,7 +187,8 @@ for (const level of [1, 2]) {
     defendingTower.castleUpgradeLevel = level;
     towerData = towerBattle();
     close(towerData[1].towerDefenderBonus, 1.2 + level);
-    assert.ok(towerData[0].probability < previousAttackerOdds, 'Each Castle upgrade must improve defence');
+    assert.ok(towerData[0].probability <= previousAttackerOdds, 'Castle upgrades improve defence up to the cap');
+    close(towerData[0].probability, 0.01);
     previousAttackerOdds = towerData[0].probability;
 }
 defendingTower.castleUpgradeLevel = 0;

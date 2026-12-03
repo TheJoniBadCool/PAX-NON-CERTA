@@ -300,7 +300,7 @@ function resolveObjectiveRound() {
         updateObjectiveScores();
         defeated = [];
         gameState.scores.forEach((score, index) => {
-            if (gameState.activePlayers[index] && !gameState.eliminated[index] && score <= -20) {
+            if (gameState.activePlayers[index] && !gameState.eliminated[index] && score <= gameState.defeatPoints) {
                 defeated.push(index);
             }
         });
@@ -310,7 +310,7 @@ function resolveObjectiveRound() {
         });
     } while (defeated.length);
     const winners = gameState.scores.map((score, index) =>
-        gameState.activePlayers[index] && !gameState.eliminated[index] && score >= 20 ? index : null
+        gameState.activePlayers[index] && !gameState.eliminated[index] && score >= gameState.victoryPoints ? index : null
     ).filter(index => index !== null);
     const draw = gameState.activePlayers.every((active, index) => !active || gameState.eliminated[index]);
     return { winners, draw };

@@ -144,6 +144,16 @@ assert.equal((overlay.innerHTML.match(/class="mercenary-hire-icon"/g) || []).len
 assert.equal((overlay.innerHTML.match(/class="mercenary-coin"/g) || []).length, 4);
 assert.match(overlay.innerHTML, /aria-label="6 Gold, 1 Metal, 2 Food, 2 Horse"/);
 assert(elements.get('mercenary-help').classList.contains('hidden'), 'Rules start collapsed');
+state.resources[0].gold = 1;
+api.renderMercenaryPanel();
+assert.match(overlay.innerHTML, /class="mercenary-resource-requirement insufficient"[^>]*>🪙1\/6/);
+state.resources[0].gold = 6;
+api.renderMercenaryPanel();
+assert.match(overlay.innerHTML, /class="mercenary-resource-requirement sufficient"[^>]*>🪙6\/6/);
+state.resources[0].gold = 7;
+api.renderMercenaryPanel();
+assert.match(overlay.innerHTML, /class="mercenary-resource-requirement sufficient"[^>]*>🪙7\/6/);
+state.resources[0].gold = 100;
 const helpToggle = overlay.children.find(button => 'mercenaryHelp' in button.dataset);
 click({ closest: selector => selector === '[data-mercenary-help]' ? helpToggle : null });
 assert.equal(helpToggle['aria-expanded'], 'true');

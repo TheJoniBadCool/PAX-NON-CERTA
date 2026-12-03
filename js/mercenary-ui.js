@@ -30,6 +30,16 @@ function renderMercenaryButton(player, visible) {
     button.classList.toggle('mercenaries-available', visible && available && !button.disabled);
 }
 
+function renderMercenaryResourceRequirements(player, cost) {
+    const stockpile = gameState.resources?.[player - 1] || {};
+    return Object.entries(cost).map(([key, needed]) => {
+        const resource = RESOURCE_TYPES.find(entry => entry.key === key);
+        const amount = Number(stockpile[key]) || 0;
+        const status = amount >= needed ? 'sufficient' : 'insufficient';
+        return `<span class="mercenary-resource-requirement ${status}" title="${resource.label}: ${amount}/${needed} (have/need)" aria-label="${resource.label}: ${amount}/${needed}">${resource.icon}${amount}/${needed}</span>`;
+    }).join(' ');
+}
+
 function renderMercenaryPanel(hostNow = null) {
     clearTimeout(mercenaryUiTimer);
     if (hostNow !== null) mercenaryClockOffset = hostNow - Date.now();
@@ -113,7 +123,7 @@ function renderMercenaryPanel(hostNow = null) {
                 `<span class="mercenary-hire-icon" aria-hidden="true">${PIECE_SVGS[company.type]}<span>+</span><span class="mercenary-coin"></span><strong>${company.id}</strong></span>`,
                 !canStartMercenaryPurchase(player, company),
                 ` data-company="${company.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"`)}
-                <div class="mercenary-company-info"><span aria-label="${costLabel}">${formatResourceCost(cost)}</span>
+                <div class="mercenary-company-info"><span class="mercenary-resource-requirements" aria-label="${costLabel}">${renderMercenaryResourceRequirements(player, cost)}</span>
                 <span class="mercenary-availability">Available in: ${remaining}${owner
                     ? `<span class="diplomacy-ball" style="background:${owner.color}" role="img" aria-label="Hired by ${escapeHtml(owner.name)}" title="Hired by ${escapeHtml(owner.name)}"></span>` : ''}</span></div></div>`;
         }).join('');

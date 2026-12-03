@@ -440,6 +440,7 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
     if (!customBoard && !BOARD_SIZES.includes(boardSize)) {
         throw new Error(`Unsupported board size: ${boardSize}`);
     }
+    clearResourceProductionAnimations();
     gameState.mapSeed = seed === null ? createRandomMapSeed() : String(seed);
     gameState.boardSize = customBoard ? customBoard.length : boardSize;
     const starting = createStartingBoard(

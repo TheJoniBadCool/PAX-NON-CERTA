@@ -610,6 +610,11 @@
         }
 
         function showCustomSetup(selectedPlayers, setupBoard = null, setupMap = null) {
+            if (!Multiplayer.isEditingSetup()) {
+                const thresholds = readScoreThresholds();
+                if (!thresholds) return;
+                Object.assign(gameState, thresholds);
+            }
             const planningTime = PlanningTimer.readSettings(Multiplayer.isEditingSetup() ? 'mp-' : '');
             if (planningTime === null) return;
             PlanningTimer.stop();
@@ -2033,7 +2038,7 @@
                 const winnerNames = winners.map(index => PLAYERS[index].name).join(' & ');
                 document.getElementById('gameover-title').innerText = draw ? 'Draw!' :
                     `${winnerNames} ${winners.length === 1 ? 'Wins' : 'Win'}!`;
-                document.getElementById('gameover-desc').innerText = draw ? 'All players reached -20 points and were defeated.' :
+                document.getElementById('gameover-desc').innerText = draw ? `All players reached ${gameState.defeatPoints} points or below and were defeated.` :
                     winners.map(index => `${PLAYERS[index].name}: ${gameState.scores[index]} points`).join(' · ');
                 document.getElementById('gameover-modal').classList.remove('hidden');
                 updatePlayerCards();
@@ -2597,8 +2602,11 @@
         });
         btnConfirmCustomSetup.addEventListener('click', confirmCustomSetup);
         btnStartSelectedGame.addEventListener('click', () => {
+            const thresholds = readScoreThresholds();
+            if (!thresholds) return;
             const planningTime = PlanningTimer.readSettings();
             if (planningTime === null) return;
+            Object.assign(gameState, thresholds);
             gameState.planningTimeSeconds = planningTime;
             gameState.autoBattles = document.getElementById('auto-battles').checked;
             const selectedPlayers = getSelectedHotseatPlayers();

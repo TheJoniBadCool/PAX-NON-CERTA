@@ -82,19 +82,46 @@ function getBattleCandidateData(group) {
             terrainBonus,
             towerDefender,
             towerDefenderBonus,
+            totalBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps + bonuses.win +
+                experienceBonus + armourBonus + terrainBonus + (towerDefenderBonus - 1) - routedPenalty,
             rawWeight,
             casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_CASUALTY_ODDS_CURVE) * towerDefenderBonus,
             weight: rawWeight * towerDefenderBonus,
             sizeBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps
         };
     });
-    const totalWeight = data.reduce((sum, entry) => sum + entry.weight, 0);
+    const combatants = data.filter(entry => entry.combatContents.length > 0);
+    const probabilities = getBattleWinProbabilities(combatants.map(entry => entry.totalBonus));
     const totalCasualtyWeight = data.reduce((sum, entry) => sum + entry.casualtyWeight, 0);
     return data.map(entry => ({
         ...entry,
-        probability: totalWeight > 0 ? entry.weight / totalWeight : 0,
+        probability: entry.combatContents.length ? probabilities[combatants.indexOf(entry)] : 0,
         casualtyProbability: totalCasualtyWeight > 0 ? entry.casualtyWeight / totalCasualtyWeight : 0
     }));
+}
+
+function getBattleWinProbabilities(bonuses) {
+    if (!bonuses.length) return [];
+    if (bonuses.length === 1) return [1];
+    if (bonuses.length === 2) {
+        const first = Math.max(0.01, Math.min(0.99, 0.5 + bonuses[0] - bonuses[1]));
+        return [first, 1 - first];
+    }
+    const totalBonus = bonuses.reduce((sum, bonus) => sum + bonus, 0);
+    const odds = bonuses.map(bonus =>
+        1 / bonuses.length + bonus - (totalBonus - bonus) / (bonuses.length - 1));
+    // Shift all uncapped shares equally until the bounded shares total 100%.
+    let lower = Math.min(...odds) - 0.99;
+    let upper = Math.max(...odds) - 0.01;
+    for (let iteration = 0; iteration < 60; iteration++) {
+        const shift = (lower + upper) / 2;
+        const total = odds.reduce((sum, probability) =>
+            sum + Math.max(0.01, Math.min(0.99, probability - shift)), 0);
+        if (total > 1) lower = shift;
+        else upper = shift;
+    }
+    const shift = (lower + upper) / 2;
+    return odds.map(probability => Math.max(0.01, Math.min(0.99, probability - shift)));
 }
 
 let nextBattleCardWindowId = 1;

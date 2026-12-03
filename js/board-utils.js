@@ -492,6 +492,72 @@ function getProvinceTowers(board, province, owner) {
     return towers;
 }
 
+let resourceProductionAnimations = [];
+
+function clearResourceProductionAnimations() {
+    resourceProductionAnimations = [];
+}
+
+function playResourceProductionAnimations() {
+    const remaining = [];
+    resourceProductionAnimations.forEach(production => {
+        const resources = document.getElementById(`resources-p${production.player}`);
+        const target = resources.querySelector(`[data-resource-icon="${production.type}"]`);
+        const square = boardEl.children[production.row * gameState.boardSize + production.column];
+        const source = square?.querySelector('.province-resource');
+        if (!target || !source || resources.classList.contains('hidden')) {
+            remaining.push(production);
+            return;
+        }
+
+        const sourceBounds = source.getBoundingClientRect();
+        const targetBounds = target.getBoundingClientRect();
+        const startX = sourceBounds.left + sourceBounds.width / 2;
+        const startY = sourceBounds.top + sourceBounds.height / 2;
+        const endX = targetBounds.left + targetBounds.width / 2;
+        const endY = targetBounds.top + targetBounds.height / 2;
+        const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const stock = target.closest?.('.resource-stock');
+        if (!stock) {
+            remaining.push(production);
+            return;
+        }
+
+        source.classList.add('resource-site-produced');
+        stock.classList.add('resource-stock-gathered');
+        setTimeout(() => {
+            source.classList.remove('resource-site-produced');
+            stock.classList.remove('resource-stock-gathered');
+        }, 2000);
+
+        if (reducedMotion) return;
+        for (let index = 0; index < production.amount; index++) {
+            const icon = document.createElement('span');
+            icon.className = 'resource-flight-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = production.icon;
+            icon.style.left = `${startX}px`;
+            icon.style.top = `${startY}px`;
+            document.body.appendChild(icon);
+            if (typeof icon.animate !== 'function') {
+                icon.remove();
+                continue;
+            }
+            const animation = icon.animate([
+                { left: `${startX}px`, top: `${startY}px`, opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
+                { left: `${endX}px`, top: `${endY}px`, opacity: 0.2, transform: 'translate(-50%, -50%) scale(.65)' }
+            ], {
+                duration: 1500,
+                delay: index * 900,
+                easing: 'cubic-bezier(.2,.7,.25,1)',
+                fill: 'forwards'
+            });
+            animation.onfinish = () => icon.remove();
+        }
+    });
+    resourceProductionAnimations = remaining;
+}
+
 function resolveResourceProduction(completedRound, random = Math.random) {
     const interval = getResourceProductionInterval();
     if (completedRound < 1 || completedRound % interval !== 0 ||
@@ -512,8 +578,9 @@ function resolveResourceProduction(completedRound, random = Math.random) {
             const recipients = raiders.length ? raiders :
                 owner && gameState.activePlayers[owner - 1] && !gameState.eliminated[owner - 1] ? [owner] : [];
             if (recipients.length && random() * 100 < resource.productionChance) {
+                let recipient;
                 if (raiders.length) {
-                    const recipient = recipients.length === 1 ? recipients[0] :
+                    recipient = recipients.length === 1 ? recipients[0] :
                         recipients[Math.floor(random() * recipients.length)];
                     const holder = getResourceHolderForPlayer(recipient);
                     if (!holder) {
@@ -533,7 +600,20 @@ function resolveResourceProduction(completedRound, random = Math.random) {
                             nearestDistance = distance;
                         }
                     });
-                    if (nearest) getUnitResourceStore(nearest.unit, true)[resource.type] += resource.productionUpgraded ? 2 : 1;
+                    if (nearest) {
+                        recipient = owner;
+                        getUnitResourceStore(nearest.unit, true)[resource.type] += resource.productionUpgraded ? 2 : 1;
+                    }
+                }
+                if (recipient) {
+                    resourceProductionAnimations.push({
+                        player: recipient,
+                        type: resource.type,
+                        icon: RESOURCE_TYPES.find(type => type.key === resource.type).icon,
+                        amount: resource.productionUpgraded ? 2 : 1,
+                        row: position[0],
+                        column: position[1]
+                    });
                 }
             }
         }

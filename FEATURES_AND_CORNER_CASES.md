@@ -70,9 +70,15 @@ chess rules.
 - The host may add or remove a bot in any open non-host lobby slot. Bots count
   toward the selected player count and remain in their slots when returning to
   the lobby. They run in the host browser and cannot use private chat.
-- In Gentleman's Agreement, bots select and confirm unclaimed provinces,
-  preferring provinces with more resource sites. The host still serializes all
-  claims. During planning bots consider cards, food refills and an economy
+- In Gentleman's Agreement with bots, all bots first pick a random unclaimed
+  food province as their capital, or any random unclaimed province if no food
+  province remains. Each human then chooses one province. For every remaining
+  round, each bot picks randomly among the unclaimed provinces closest to any
+  of its own provinces (including diagonal neighbors), then each human chooses
+  one. The host serializes claims; completed rounds are locked, and disconnected
+  humans must reconnect to choose. After the last round, humans confirm as usual.
+  Without bots the existing selection and confirmation rules are unchanged.
+  During planning bots consider cards, food refills and an economy
   purchase once per round before humans commit; they plan after every surviving human
   commits, or at the deadline. Disconnected humans are not silently skipped.
 - Planning uses only the bot's own private data and player-visible board:
@@ -320,8 +326,8 @@ chess rules.
 - A hill defender gains 25% strength if at least one of its combat units
   remained on the hill throughout the previous round and stays to defend.
   Reinforcements share the defender's bonus; arrivals alone and swap
-  interceptions do not. Terrain strength contributes to both winner and
-  casualty odds.
+  interceptions do not. Terrain adds +25% to the total winner bonus and
+  multiplies casualty strength by 1.25.
 - The authoritative multiplayer snapshot includes terrain and hill occupancy
   history, including when a guest rejoins.
 
@@ -440,13 +446,13 @@ chess rules.
   during unlocked planning on any round; Towers cannot buy armour, and the previous free armour
   upgrade is removed.
 - Any owned Castle may be upgraded twice, each level costing 3 Stone, 1 Food,
-  2 Wood, and 1 Gold. Level 1 changes stationary Tower defence from ×1.2 to ×2.2,
+  2 Wood, and 1 Gold. Level 1 changes stationary Tower win bonus from +20% to +120% (casualty defence ×1.2 to ×2.2),
   siege assault readiness from 3 to 4 rounds, and the garrison timer from 6 to
-  8. Level 2 changes these to ×3.2, 6 rounds, and 12 rounds respectively.
+  8. Level 2 changes these to +220% (casualty defence ×3.2), 6 rounds, and 12 rounds respectively.
   A stationary Tower with a combat garrison counts as one unit for stack size
-  advantage but contributes only 0.5 base strength before bonuses and the odds
-  curve. Two unmodified Pawns attacking an unmodified Tower and Pawn have about
-  55% win odds.
+  advantage but contributes only 0.5 base strength to casualty calculations.
+  Two unmodified Pawns attacking an unmodified Tower and Pawn have
+  30% win odds against the defender's +20% Tower bonus.
 - A site in an exclusively owned province may be upgraded once for 2 Stone,
   2 Wood, 2 Food, and 1 Gold during unlocked planning on any round. Its popup shows its probability
   and output out of two, with a disabled upgrade control when ineligible.
@@ -839,28 +845,36 @@ chess rules.
   consolidation.
 - Every involved fighting candidate participates; there is no flee choice.
   Prisoners do not fight or contribute to league/bonus calculations.
-- Fighting candidates are selected by weighted random survival.
+- The winner is selected randomly using the displayed win probabilities.
+- Fighting sides start with equal shares (50/50 for two sides). Add each side's
+  total bonus and subtract the average opposing total. Bonuses are additive:
+  size advantage, royal units, XP/armour (+5% per level summed across combat
+  units), terrain, and garrisoned stationary Tower defence (+20%, upgraded
+  +120%/+220%), minus the average Routed penalty. Two-side odds are capped at
+  1%–99%; equal forces with King/Queen/Bishop bonuses of +40% have 90% vs 10%.
+  For three or more sides, shift uncapped shares equally until all shares total
+  100%, keeping each fighting side at least 1% and at most 99%.
+  Prisoner-only sides have 0%, and an unopposed fighting side has 100%.
+  Casualty calculations remain independent and unchanged.
 - If any candidate contains a Pawn, Tower, or Horse, the battle uses the
   standard league:
   - Base stack size counts only Pawns, Towers, and Horses.
   - A candidate receives a 20% bonus for every counted unit it has above the
-    strongest opposing candidate's counted stack size. Winner odds are linear:
-    each candidate's adjusted strength divided by the total adjusted strength.
-    Casualty odds retain a 1.35 strength curve.
-  - The base strength receives a 20% win bonus per King and a 10% win bonus per
-    Queen or Bishop. The increase over the previous 10%/5% bonuses affects only
-    winner selection; casualty odds retain the previous bonuses.
+    strongest opposing candidate's counted stack size. This adds directly to
+    the total battle bonus; casualty odds retain a 1.35 strength curve.
+  - Each King adds 20% and each Queen or Bishop adds 10% to the total battle
+    bonus. Casualty strength retains its previous 10%/5% royal bonuses.
 - If every candidate contains only Kings, Queens, and Bishops, the battle uses
   the elite league:
   - All units count toward stack size, including Kings.
-  - The 20% stack-size advantage applies, with winner odds remaining linear;
+  - The 20% stack-size advantage adds to the total battle bonus;
     casualty odds retain a 1.35 curve.
   - No King, Queen, or Bishop win bonuses apply.
 - A King, Queen, or Bishop does not count toward standard-league stack size.
 - The survivor is placed at its intended destination.
 - Collision results and ordinary moves are written to the combat log.
-- Battle cards show the source of each percentage bonus, raw and effective
-  strength, and winner casualty/defeated capture percentages. The result panel shows
+- Battle cards show each percentage bonus, the combined battle bonus, separate
+  raw strength, and winner casualty/defeated capture percentages. The result panel shows
   the winner-selection roll and every casualty roll as percentages.
 - Defeated lone Queens/Kings use 60%/75% base casualty weights, before the usual
   win-probability, pursuit, experience, and siege modifiers. Winners and royals
@@ -868,7 +882,7 @@ chess rules.
 - Every fleeing survivor gains one Routed stack, capped at 3. Each stack gives
   -20% battle strength and +25 percentage points casualty risk, for winners and
   losers alike. A candidate's strength penalty is the average of its units'
-  penalties, applied to raw strength before calculating odds. The casualty
+  penalties, subtracted from the total winner bonus and also applied to casualty strength. The casualty
   penalty is added after other modifiers and capped at 100%; Towers stay immune.
 - Routed persists throughout retreat and for 6 playable rounds after re-entry:
   the return round and the next five rounds. Another retreat before expiry adds
@@ -979,7 +993,8 @@ chess rules.
   do not fail it. A Tower remains visible even if its garrison is concealed.
 - Kings and Queens in stacks, prisoner custody, or retreat queues count as alive.
 - Scores are recomputed after the entire round, including siege casualties,
-  retreat re-entry, and resource production. All players at -20 or below are
+  retreat re-entry, and resource production. All players at the configured defeat
+  threshold or below (default -24) are
   permanently eliminated together; any resulting score changes are resolved
   until stable.
 - King death alone does not eliminate a player.
@@ -1033,21 +1048,39 @@ chess rules.
   owner's score; equally weighted targets retain their existing relative odds.
   Opponent-filtered pools still exclude inactive/eliminated players; siege
   cancellations benefiting any non-opponent, including rebels, have neutral
-  weight. Eligibility, rewards, durations, refresh counts, and
-  existing missions are unchanged. Only newly issued missions use the latest
-  score snapshot, after cycle scoring and elimination checks at refresh.
+  weight. Only newly issued missions use the latest score snapshot, after
+  cycle scoring and elimination checks at refresh.
+- Defensive missions also use a single snapshot of opponents' active,
+  carried-over missions after completed missions and the last unfinished
+  mission have been removed. Failed missions, eliminated or inactive players,
+  and missions generated during the current refresh do not count. At game
+  start the snapshot is empty, so these defenses cannot yet be issued.
+  The qualifying hostile missions are attack-player/unit, eliminate/capture
+  unit, eliminate/hold royal, raid, capture-Tower, and enter-enemy-province.
+  Avoid-attacks can name only an opponent whose qualifying mission targets the
+  recipient. Protect-unit, avoid-capture, avoid-elimination, protect-resource,
+  protect-Tower, and keep-enemies-out require a relevant threat. An attack-player
+  mission threatens all of that player's assets and provinces; a targeted
+  unit, Tower, site, or province also threatens assets in its current province.
+  A unit or Tower targeted directly remains a match even outside an owned
+  province; keeping enemies out requires a threatened owned province.
+  Each eligible defensive type has weight 2, regardless of how many threats
+  match; its qualifying targets are chosen uniformly. Prisoner-release and
+  voluntary-restraint missions retain their existing eligibility. Threats are
+  checked only when missions are issued, not continuously; existing missions,
+  rewards, durations, and refresh counts do not change.
 
 | Mission | Scope | Difficulty | Self-imposed? | Harms another player? | Protects another player? | Resource-related? | Required condition | Available to generate when |
 |---|---|---|---|---|---|---|---|---|
 | Attack a player | Player | Medium | No | Yes | No | No | Start a battle against any unit belonging to the named opponent. | At least one active, non-eliminated opponent exists. |
-| Avoid attacks by a player | Player | Medium | No | No | No | No | The named opponent must not attack you before the mission is removed. | At least one active, non-eliminated opponent exists. |
+| Avoid attacks by a player | Player | Medium | No | No | No | No | The named opponent must not attack you before the mission is removed. | An active opponent has a carried-over hostile mission targeting you. |
 | Do not attack a player | Player | Low | Yes | No | Yes | No | Do not attack the named opponent for the full 12-round cycle. | At least one active, non-eliminated opponent exists. |
 | Attack a named unit | Unit | Medium | No | Yes | No | No | Start a battle against the named enemy unit. | At least one opponent-owned, non-prisoner board unit exists. |
 | Eliminate a named unit | Unit | High | No | Yes | No | No | The named enemy unit must appear in the dead-piece record. | At least one opponent-owned, non-prisoner board unit exists. |
 | Capture a named unit | Unit | High | No | Yes | No | No | Capture the named enemy unit; continued custody is not required. | At least one opponent-owned, non-prisoner board unit exists. |
-| Protect a named unit | Unit | Medium | No | No | No | No | Keep the named own unit from being attacked until the 12-round cycle ends. | You have at least one non-Tower, non-prisoner unit on the board. |
-| Avoid capture | Unit | High | No | No | No | No | Keep the named own unit uncaptured and alive through the cycle. | You have at least one non-Tower, non-prisoner unit on the board. |
-| Avoid elimination | Unit | Medium | No | No | No | No | Keep the named own unit alive through the cycle. | You have at least one non-Tower, non-prisoner unit on the board. |
+| Protect a named unit | Unit | Medium | No | No | No | No | Keep the named own unit from being attacked until the 12-round cycle ends. | You have a threatened non-Tower, non-prisoner unit on the board. |
+| Avoid capture | Unit | High | No | No | No | No | Keep the named own unit uncaptured and alive through the cycle. | You have a threatened non-Tower, non-prisoner unit on the board. |
+| Avoid elimination | Unit | Medium | No | No | No | No | Keep the named own unit alive through the cycle. | You have a threatened non-Tower, non-prisoner unit on the board. |
 | Stay still | Unit | Medium | Yes | No | No | No | Do not move the named unit for 6 consecutive rounds. | You have at least one non-Tower, non-prisoner unit on the board. |
 | Hold a nearby square | Unit / position | Medium | Yes | No | No | No | Move the named unit to a selected passable square within two squares of its starting point and hold it for 4 consecutive rounds. | You have a non-Tower, non-prisoner unit on the board, and at least one passable square is 1–2 squares away from it (including diagonals). |
 | Eliminate an enemy King or Queen | Prisoner / royal | High | No | Yes | No | No | Eliminate the named enemy royal unit. | An active opponent has a living King or Queen, including one in custody or retreat. |
@@ -1055,8 +1088,8 @@ chess rules.
 | Release an enemy prisoner | Prisoner | Low | Yes | No | No | No | Explicitly release the named enemy unit you hold; this benefits its owner. | You hold a living prisoner originally belonging to an active opponent. |
 | Get your prisoner released | Prisoner | Medium | No | No | No | No | Have the named unit originally belonging to you leave captivity and return to your control. | An active opponent holds a living unit originally belonging to you. |
 | Raid a resource site on four turns | Resource site | High | Yes | Yes | No | Yes | Occupy the named enemy resource site with a Pawn or Horse on 4 non-consecutive round-ends. | An active opponent owns at least one resource site. |
-| Protect a resource site | Resource site | High | No | No | No | Yes | Keep the named site owned and unraided through the 12-round cycle. | You own at least one resource site. |
-| Protect your Tower | Tower / siege | Medium | No | No | No | No | Retain the named Tower through the 12-round cycle. | You own at least one non-prisoner Tower on the board. |
+| Protect a resource site | Resource site | High | No | No | No | Yes | Keep the named site owned and unraided through the 12-round cycle. | You own a threatened resource site. |
+| Protect your Tower | Tower / siege | Medium | No | No | No | No | Retain the named Tower through the 12-round cycle. | You own a threatened non-prisoner Tower on the board. |
 | Capture an enemy Tower | Tower / siege | High | No | Yes | No | No | Take ownership of the named enemy Tower. | An active opponent owns at least one non-prisoner Tower on the board. |
 | Do not besiege an enemy Tower | Tower / siege | Low | Yes | No | Yes | No | Do not start a siege against the named enemy Tower for 12 rounds. | An active opponent owns a non-prisoner Tower that you are not already besieging. |
 | Cancel your siege | Tower / siege | Medium | Yes | No | Yes | No | Withdraw your last attacker from the named siege. | You are currently listed as an attacker in at least one siege. |
@@ -1066,7 +1099,7 @@ chess rules.
 | Hold a province | Province / territory | Medium | Yes | No | No | No | Keep the named unit in the selected province for 4–8 consecutive rounds. | You have at least one non-Tower, non-prisoner unit on the board and at least one province other than the unit's current province. |
 | Return a unit to your province | Province / territory | Low | Yes | No | No | No | Move the named unit to a different province you own. | You have a non-Tower, non-prisoner unit on the board and own a province other than the unit's current province. |
 | Enter an enemy province | Province / territory | Medium | Yes | Yes | No | No | Move the named unit into a province currently owned by an opponent. | You have a non-Tower, non-prisoner unit on the board and an active opponent owns a province. |
-| Keep enemies out | Province / territory | High | No | No | No | No | Keep active opponents’ non-prisoner combat units out of your provinces for 12 consecutive rounds. | You own at least one province, and no unit in an active opponent-owned board piece is currently in one of your provinces; the availability check does not exclude prisoners. |
+| Keep enemies out | Province / territory | High | No | No | No | No | Keep active opponents’ non-prisoner combat units out of your provinces for 12 consecutive rounds. | You own a threatened province, and no unit in an active opponent-owned board piece is currently in one of your provinces; the availability check does not exclude prisoners. |
 
 - Missions include attacking a player or named unit; killing or capturing a
   named enemy unit; eliminating a named enemy King or Queen; and holding a
@@ -1116,8 +1149,11 @@ chess rules.
 - Eliminated players are skipped during future planning.
 - Remaining pieces owned by eliminated players are gray and stationary, but may
   still be attacked and included in collision battles.
-- The game enters `GAME_OVER` when a non-eliminated player reaches 20 or more
-  points. Simultaneous winners share victory; a lone survivor must still reach 20.
+- Hotseat setup and the multiplayer host choose separate positive integer victory
+  and negative integer defeat thresholds, defaulting to 24 and -24. These apply
+  to every player for the entire match and are synchronized to online clients.
+- The game enters `GAME_OVER` when a non-eliminated player reaches the victory
+  threshold. Simultaneous winners share victory; a lone survivor must still reach it.
 - If no active player remains, the UI shows a draw.
 - The game-over modal can start another game through player selection.
 
@@ -1270,7 +1306,7 @@ clarification rather than guessing.
 - A player must be eliminated only after the complete resolution phase.
 - Removing the last non-King unit from a stack must not eliminate its player.
 - Losing the King must not eliminate the player unless the end-of-round score
-  reaches -20.
+  reaches the configured defeat threshold.
 - A stack with no contents must never remain on the board.
 - Eliminating a player must immediately gray all of that player's remaining
   pieces and prevent all movement, unmerge, and transfer interactions for them.
