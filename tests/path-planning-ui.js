@@ -33,7 +33,8 @@ const context = vm.createContext({
     renderBattleRolls() {}, logAction() {}, logRoundHeader() {},
     Multiplayer: {
         isEditingSetup: () => false, isPendingCommit: () => false,
-        getBadge: () => ({ text: '', ready: false }), refreshControls() {}
+        getBadge: () => ({ text: '', ready: false }), refreshControls() {},
+        beginNextRound() {}
     }
 });
 [
@@ -61,6 +62,12 @@ const api = vm.runInContext(`({
     refreshResourceTotals
 })`, context);
 const state = api.state;
+context.Multiplayer.beginNextRound = () => {
+    state.phase = 'PLANNING';
+    state.committed = [false, false, false, false];
+    for (let player = 1; player <= 4; player++) api.refreshMovementPaths(player);
+};
+context.Multiplayer.toggleCommit = () => context.finalizeMovementPaths(1);
 function setup(types = ['b']) {
     state.reset();
     state.planningTimeSeconds = 0;
@@ -151,7 +158,6 @@ async function run() {
         assert.equal(state.board[5][6].id, army.id, 'The whole stack moves without unmerging');
         assert.ok(state.board[5][6].contents.some(unit => unit.id === prisoner.id && unit.prisonerOf === 1),
             'Moving preserves prisoner status');
-        button('btn-privacy-ready');
         click(5, 6);
         assert.equal(state.validMoves.length, 0, 'Prisoner-containing stacks still rest on even rounds');
         api.handleSquarePopup(5, 6);
@@ -172,11 +178,9 @@ async function run() {
     assert.equal(state.plans[0].length, 1, 'Future clicks must not queue multiple actions this round');
     await api.resolveAllMoves();
     assert.equal(state.round, 2);
-    button('btn-privacy-ready');
     assert.equal(state.plans[0][0].from.join(), '5,6');
     assert.equal(state.plans[0][0].to.join(), '5,7', 'The next round queues its action automatically');
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.plans[0][0].to.join(), '6,8');
     await api.resolveAllMoves();
     assert.equal(state.movementPaths[0].length, 0, 'Completed routes must disappear');
@@ -195,10 +199,8 @@ async function run() {
     click(5, 7);
     assert.equal(state.movementPaths[0][0].steps[1].round, 3);
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.plans[0].length, 0, 'Pawn route must rest during the next even round');
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.plans[0][0].to.join(), '5,7', 'Pawn route resumes on its next odd round');
     button('btn-clear-plan');
     assert.equal(state.movementPaths[0].length, 0, 'Reset clears all future routes');
@@ -215,7 +217,6 @@ async function run() {
     click(5, 7);
     assert.equal(state.movementPaths[0][0].steps.length, 2, 'A group exiting a castle can trace onward');
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.board[5][5].contents.length, 1, 'The tower stays behind');
     assert.equal(state.plans[0][0].pieceId, 'army::unmerge::unit-1');
     assert.equal(state.plans[0][0].isUnmerge, undefined, 'The detached group must not split again');
@@ -236,7 +237,6 @@ async function run() {
     assert.equal(state.tracingPathId, null, 'A terminal merge ends tracing');
     assert.equal(state.lockedPieceIds.size, 0, 'A future merge must not lock this round’s target');
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.plans[0][0].mergeWithPieceId, 'friend', 'The merge queues only when due');
     await api.resolveAllMoves();
     assert.equal(state.board[5][7].contents.length, 2, 'Terminal merges resolve through normal collision rules');
@@ -258,7 +258,6 @@ async function run() {
     assert.equal(state.movementPaths[0][0].steps[1].round, 2, 'A legal siege can occur on a Pawn rest round');
     assert.equal(state.resources[0].food, 1, 'Future siege costs are not paid while tracing');
     await api.resolveAllMoves();
-    button('btn-privacy-ready');
     assert.equal(state.plans[0][0].to.join(), '5,7');
     await api.resolveAllMoves();
     assert.equal(state.sieges.length, 1);
@@ -276,13 +275,12 @@ async function run() {
     }] }];
     state.selectedSquare = [5, 5];
     button('btn-cancel-siege');
-    assert.equal(state.sieges.length, 1, 'Hotseat siege cancellation is queued, not immediate');
+    assert.equal(state.sieges.length, 1, 'Siege cancellation is queued, not immediate');
     click(5, 6);
     assert.equal(state.plans[0][0].siegeCancel, true);
     assert.equal(state.movementPaths[0][0].steps[1].round, 3);
     await api.resolveAllMoves();
     assert.equal(state.sieges.length, 0, 'The siege ends during resolution');
-    button('btn-privacy-ready');
     assert.equal(state.movementPaths[0].length, 1, 'Leave Siege retains its future route');
     assert.equal(state.plans[0].length, 0, 'Pawn still rests after leaving the siege');
 

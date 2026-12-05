@@ -144,15 +144,11 @@ function fightAlliedSides(sides, square) {
 }
 
 let finishAlliedSpoils = null;
-let spoilsHotseatPlayer = null;
-let spoilsHotseatReady = false;
 
 function chooseAlliedSpoils(participants, kind) {
     if (participants.length === 1) return Promise.resolve({ owner: participants[0] });
     return new Promise(resolve => {
         finishAlliedSpoils = resolve;
-        spoilsHotseatPlayer = participants[0];
-        spoilsHotseatReady = false;
         gameState.pendingSpoils = {
             id: `spoils_${gameState.round}_${Date.now()}_${Math.random()}`,
             participants, kind, choices: {}
@@ -190,10 +186,6 @@ function decideAlliedSpoils(player, id, action, target) {
         finishAlliedSpoils = null;
         renderAlliedSpoils();
         if (finish) finish(result);
-    } else if (!gameState.multiplayer) {
-        spoilsHotseatPlayer = pending.participants.find(member => !pending.choices[member]) ||
-            pending.participants.find(member => member !== player);
-        spoilsHotseatReady = false;
     }
     return true;
 }
@@ -203,7 +195,7 @@ function renderAlliedSpoils() {
     const pending = gameState.pendingSpoils;
     modal.classList.toggle('hidden', !pending);
     if (!pending) return;
-    const player = gameState.multiplayer ? gameState.turnIndex + 1 : spoilsHotseatPlayer;
+    const player = gameState.turnIndex + 1;
     document.getElementById('allied-spoils-title').innerText = pending.kind === 'castle'
         ? 'Agree on the castle owner' : 'Agree who handles prisoners';
     const status = document.getElementById('allied-spoils-status');
@@ -221,9 +213,7 @@ function renderAlliedSpoils() {
         button.className = 'btn btn-secondary';
         button.innerText = text;
         button.addEventListener('click', () => {
-            if (action === 'ready') {
-                spoilsHotseatReady = true;
-            } else if (gameState.multiplayer && !Multiplayer.isHost()) {
+            if (gameState.multiplayer && !Multiplayer.isHost()) {
                 Multiplayer.requestAlliedSpoils(pending.id, action, target);
                 return;
             } else if (!decideAlliedSpoils(player, pending.id, action, target)) {
@@ -235,11 +225,6 @@ function renderAlliedSpoils() {
         });
         options.appendChild(button);
     };
-    if (!gameState.multiplayer && !spoilsHotseatReady) {
-        status.innerText = `Pass device to ${getPlayerInfo(player).name} to decide.`;
-        addButton('I Am Ready', 'ready');
-        return;
-    }
     pending.participants.forEach(member => addButton(`Choose ${getPlayerInfo(member).name}`, 'choose', member));
     if (pending.choices[player]) addButton('Re-decide', 'retry');
     if (disagreement) pending.participants.filter(member => member !== player && arePlayersAllied(player, member))

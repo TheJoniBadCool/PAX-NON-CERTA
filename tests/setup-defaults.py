@@ -32,7 +32,7 @@ class Controls(HTMLParser):
 controls = Controls()
 controls.feed(Path("PaxNonCerta.html").read_text())
 
-for prefix in ("", "mp-"):
+for prefix in ("mp-",):
     for control, expected in {
         "board-size": "12",
         "fog-sight": "small",
@@ -46,7 +46,7 @@ for prefix in ("", "mp-"):
         options = controls.selects[prefix + control]
         selected = [option for option in options if "selected" in option]
         assert len(selected) == 1 and selected[0]["value"] == expected, (prefix, control)
-    assert [option["value"] for option in controls.selects[prefix + "starting-province-count"]] == ["1", "2", "3", "4"]
+    assert [option["value"] for option in controls.selects[prefix + "starting-province-count"]] == ["1", "2", "3", "4", "5", "6"]
 
     for control in ("show-resources-to-others", "planning-timer-enabled"):
         assert "checked" in controls.inputs[prefix + control][0], (prefix, control)
@@ -57,12 +57,12 @@ for prefix in ("", "mp-"):
         assert field["type"] == "number" and field["value"] == value and field["step"] == "1"
         assert "required" in field
     assert "checked" not in controls.inputs[prefix + "auto-battles"][0]
-    progression = controls.inputs["mp-progression" if prefix else "progression-mode"]
+    progression = controls.inputs["mp-progression"]
     assert [item["value"] for item in progression if "checked" in item] == ["zero"]
 
-assert [item["value"] for item in controls.inputs["setup-mode"] if "checked" in item] == ["agreement"]
 assert [item["value"] for item in controls.selects["mp-setup-mode"] if "selected" in item] == ["agreement"]
-for button in ("btn-random-seed", "btn-mp-random-seed", "btn-custom-random-seed"):
+assert "btn-random-seed" not in controls.buttons
+for button in ("btn-mp-random-seed", "btn-custom-random-seed"):
     assert controls.buttons[button]["type"] == "button"
 
-print("Hotseat and multiplayer setup defaults passed.")
+print("Multiplayer setup defaults passed.")

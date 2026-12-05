@@ -10,21 +10,21 @@ class GameState {
         this.hillHeld = [];
         this.boardSize = 12;
         this.fogSight = 'small';
-        this.eliminated = [false, false, false, false];
-        this.capitalTowerIds = [null, null, null, null];
-        this.horde = [false, false, false, false];
+        this.eliminated = Array(PLAYERS.length).fill(false);
+        this.capitalTowerIds = Array(PLAYERS.length).fill(null);
+        this.horde = Array(PLAYERS.length).fill(false);
         this.turnIndex = 0;
         this.round = 1;
         this.phase = 'PLANNING';
         this.startingPosition = 'agreement';
         this.startingArmy = 'default';
         this.startingProvinceCount = 1;
-        this.startingProvinces = [null, null, null, null];
-        this.startingProvinceExtras = [[], [], [], []];
-        this.startingConfirmed = [false, false, false, false];
-        this.activePlayers = [true, true, true, true];
-        this.plans = [[], [], [], []];
-        this.movementPaths = [[], [], [], []];
+        this.startingProvinces = Array(PLAYERS.length).fill(null);
+        this.startingProvinceExtras = Array.from({ length: PLAYERS.length }, () => []);
+        this.startingConfirmed = Array(PLAYERS.length).fill(false);
+        this.activePlayers = Array.from({ length: PLAYERS.length }, (_, index) => index < 4);
+        this.plans = Array.from({ length: PLAYERS.length }, () => []);
+        this.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
         this.tracingPathId = null;
         this.pendingPathAction = null;
         this.selectedSquare = null;
@@ -33,30 +33,29 @@ class GameState {
         this.pendingMerge = null;
         this.selectedHeldPiece = null;
         this.pendingTransfer = null;
-        this.retreating = [[], [], [], []];
-        this.deadPieces = [[], [], [], []];
+        this.retreating = Array.from({ length: PLAYERS.length }, () => []);
+        this.deadPieces = Array.from({ length: PLAYERS.length }, () => []);
         this.sieges = [];
         this.progressionMode = 'zero';
-        this.nextUnitSequence = [1, 1, 1, 1];
+        this.nextUnitSequence = Array(PLAYERS.length).fill(1);
         this.customSetupBoard = null;
         this.customSetupPlayer = 0;
         this.customSetupType = 'p';
         this.multiplayer = false;
-        this.committed = [false, false, false, false];
+        this.committed = Array(PLAYERS.length).fill(false);
         this.planningTimeSeconds = 40;
         this.planningDeadline = null;
         this.autoBattles = false;
         this.diplomacy = createDiplomacyState();
-        this.diplomacyReviewer = null;
         this.resourceTrades = [];
         this.nextResourceTradeId = 1;
-        this.objectives = [[], [], [], []];
-        this.builderProgress = [1, 2, 3, 4].map(() => ({ castles: [], resources: [] }));
-        this.scores = [0, 0, 0, 0];
+        this.objectives = Array.from({ length: PLAYERS.length }, () => []);
+        this.builderProgress = Array.from({ length: PLAYERS.length }, () => ({ castles: [], resources: [] }));
+        this.scores = Array(PLAYERS.length).fill(0);
         this.victoryPoints = 24;
         this.defeatPoints = -24;
-        this.missionBatches = [null, null, null, null];
-        this.missionPoints = [0, 0, 0, 0];
+        this.missionBatches = Array(PLAYERS.length).fill(null);
+        this.missionPoints = Array(PLAYERS.length).fill(0);
         this.pendingCapture = null;
         this.pendingBattle = null;
         this.captureRecipient = null;
@@ -73,17 +72,18 @@ class GameState {
         this.lastProvinceFoodRound = null;
         this.resources = createResourceStockpiles();
         this.lastResourceProductionRound = null;
-        this.luckyCards = [[], [], [], []];
-        this.objectiveIntel = [[], [], [], []];
-        this.planningIntel = [[], [], [], []];
+        this.luckyCards = Array.from({ length: PLAYERS.length }, () => []);
+        this.watchtowers = [];
+        this.objectiveIntel = Array.from({ length: PLAYERS.length }, () => []);
+        this.planningIntel = Array.from({ length: PLAYERS.length }, () => []);
         this.intelPlans = [];
         this.nextLuckyCardId = 1;
-        this.immobilizedUntilRound = [0, 0, 0, 0];
-        this.forceMarch = [[], [], [], []];
+        this.immobilizedUntilRound = Array(PLAYERS.length).fill(0);
+        this.forceMarch = Array.from({ length: PLAYERS.length }, () => []);
         this.mercenaryContracts = [];
         this.mercenaryAuction = null;
         this.nextMercenaryAuctionId = 1;
-        this.mercenaryPlanRevisions = [0, 0, 0, 0];
+        this.mercenaryPlanRevisions = Array(PLAYERS.length).fill(0);
     }
 }
 
@@ -105,14 +105,15 @@ function isPlayerImmobilized(player) {
 }
 
 function createDiplomacyState() {
-    return [0, 1, 2, 3].flatMap(a => [0, 1, 2, 3].filter(b => b > a).map(b => ({
+    return Array.from({ length: PLAYERS.length }, (_, index) => index)
+        .flatMap(a => Array.from({ length: PLAYERS.length - a - 1 }, (_, index) => a + index + 1).map(b => ({
         players: [a, b], status: 'war', requestedBy: null, changedRound: 0
     })));
 }
 
 function recordDeadPieces(gameState, units) {
     units.forEach(unit => {
-        const player = unit.originalPlayer || unit.player;
+        const player = unit.originalPlayer ?? unit.player;
         if (player >= 1 && player <= gameState.deadPieces.length) {
             gameState.deadPieces[player - 1].push({ ...unit });
         }

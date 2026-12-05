@@ -1,5 +1,6 @@
 function placeCustomPiece(row, column) {
-    const player = gameState.customSetupPlayer + 1;
+    const player = gameState.customSetupPlayer === PLAYERS.length ? REBEL_PLAYER_ID : gameState.customSetupPlayer + 1;
+    const code = player === REBEL_PLAYER_ID ? 'R' : PLAYER_CODES[player - 1];
     const existing = gameState.customSetupBoard[row][column];
     if (existing && existing.player !== player) {
         customSetupStatusEl.innerText = 'Different players cannot share a square.';
@@ -11,8 +12,8 @@ function placeCustomPiece(row, column) {
         .flatMap(piece => getPieceContents(piece))
         .map(unit => unit.name));
     let typeCount = 1;
-    while (names.has(`${PLAYER_CODES[player - 1]}${gameState.customSetupType}${typeCount}`)) typeCount++;
-    const unitName = `${PLAYER_CODES[player - 1]}${gameState.customSetupType}${typeCount}`;
+    while (names.has(`${code}${gameState.customSetupType}${typeCount}`)) typeCount++;
+    const unitName = `${code}${gameState.customSetupType}${typeCount}`;
     const unit = createUnit(
         player,
         gameState.customSetupType,
@@ -32,7 +33,7 @@ function placeCustomPiece(row, column) {
             contents: [unit]
         };
     }
-    customSetupStatusEl.innerText = `${getPlayerInfo(player).name}: ${getCustomSetupPieceCount(player - 1)} piece(s) placed.`;
+    customSetupStatusEl.innerText = `${getPlayerInfo(player).name}: ${getCustomSetupPieceCount(player)} piece(s) placed.`;
     refreshCustomMapPreview();
 }
 
@@ -83,7 +84,6 @@ function editCustomSquare(row, column) {
 function loadSavedSetup(index) {
     const setup = getSavedSetups()[index];
     if (!isValidSavedSetup(setup)) {
-        playerSelectionError.innerText = 'This saved setup is invalid or incomplete.';
         customSetupStatusEl.innerText = 'This saved setup is invalid or incomplete.';
         return;
     }
@@ -92,7 +92,6 @@ function loadSavedSetup(index) {
         return;
     }
     gameState.boardSize = setup.board.length;
-    document.getElementById('board-size').value = String(gameState.boardSize);
     showCustomSetup(setup.activePlayers, cloneSetupBoard(setup.board), setup.map || null);
     if (setup.seed) {
         document.getElementById('custom-map-seed').value = setup.seed;
@@ -105,7 +104,7 @@ function deleteSavedSetup(index) {
     const setup = setups[index];
     if (!setup || !window.confirm(`Delete saved setup "${getSetupName(setup)}"?`)) return;
     setups.splice(index, 1);
-    if (setSavedSetups(setups)) renderAllSavedSetups();
+    if (setSavedSetups(setups)) renderSavedSetups(customSavedSetupListEl, true);
 }
 
 function saveCustomSetup() {
@@ -135,7 +134,7 @@ function saveCustomSetup() {
     else setups[existingIndex] = setup;
     if (setSavedSetups(setups)) {
         customSetupStatusEl.innerText = `Saved setup "${setup.name}".`;
-        renderAllSavedSetups();
+        renderSavedSetups(customSavedSetupListEl, true);
     } else {
         customSetupStatusEl.innerText = 'Unable to save this setup in browser storage.';
     }

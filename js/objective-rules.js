@@ -30,7 +30,7 @@ function initializeObjectives() {
             getPieceContents({ player: entry.player || index + 1, contents: entry.contents }).forEach(add)));
         return [...royals.values()];
     };
-    gameState.scores = [0, 0, 0, 0];
+    gameState.scores = Array(PLAYERS.length).fill(0);
     let pacifistAssigned = false;
     gameState.objectives = PLAYERS.map((_, index) => {
         if (!gameState.activePlayers[index]) return [];
@@ -186,14 +186,14 @@ function updateObjectiveScores() {
     const livingUnitIds = new Set();
     const livingUnits = new Map();
     const castleOwners = new Map();
-    const armies = [0, 0, 0, 0];
-    const royalPrisoners = [[], [], [], []];
+    const armies = Array(PLAYERS.length).fill(0);
+    const royalPrisoners = Array.from({ length: PLAYERS.length }, () => []);
     const visit = (piece, onBoard) => {
         getPieceContents(piece).forEach(unit => {
             livingUnitIds.add(unit.id);
             livingUnits.set(unit.id, unit);
             if (onBoard && unit.castleId) castleOwners.set(unit.castleId, piece.player);
-            if (piece.player < 1 || piece.player > 4) return;
+            if (piece.player < 1 || piece.player > PLAYERS.length) return;
             if (isPrisoner(unit)) {
                 if (unit.prisonerOf === piece.player && unit.originalPlayer >= 1 &&
                     unit.originalPlayer <= PLAYERS.length && unit.originalPlayer !== piece.player &&

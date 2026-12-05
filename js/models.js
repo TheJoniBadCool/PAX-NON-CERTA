@@ -33,7 +33,7 @@ function putPieceAt(r, c, piece) {
 }
 
 function arePlayersAllied(a, b) {
-    return a !== b && a >= 1 && a <= 4 && b >= 1 && b <= 4 &&
+    return a !== b && a >= 1 && a <= PLAYERS.length && b >= 1 && b <= PLAYERS.length &&
         !gameState.eliminated[a - 1] && !gameState.eliminated[b - 1] &&
         Boolean(gameState.diplomacy?.some(pair => pair.status === 'allied' &&
             pair.players.includes(a - 1) && pair.players.includes(b - 1)));
@@ -52,7 +52,7 @@ function getUnitName(unit) {
 }
 
 function isPrisoner(unit) {
-    return Boolean(unit.prisonerOf);
+    return unit.prisonerOf != null;
 }
 
 function isMercenary(unit) {
@@ -106,7 +106,7 @@ function getMergedPieceType(units) {
 function getPieceContents(piece) {
     const contents = piece.contents || [piece.type];
     return contents.map((unit, index) => typeof unit === 'string'
-        ? createUnit(piece.player, unit, `${piece.id}::unit::${index}`, `${PLAYER_CODES[piece.player - 1]}${unit}${index + 1}`)
+        ? createUnit(piece.player, unit, `${piece.id}::unit::${index}`, `${piece.player === REBEL_PLAYER_ID ? 'R' : PLAYER_CODES[piece.player - 1]}${unit}${index + 1}`)
         : unit);
 }
 

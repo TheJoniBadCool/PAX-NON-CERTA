@@ -11,12 +11,12 @@ chess rules.
 
 ### Game setup
 
-- At game start, the host/player chooses a 12x12 (default) or 16x16 board.
-- A new game starts with a player-selection modal.
+- At game start, the host chooses a 12x12 (default), 16x16, 20x20, or 24x24 board in the lobby.
+- The page opens on the main menu; players create or join an online room.
 - At least two of four players must be selected.
 - With **Corner Position**, Red starts top-left, Blue top-right,
-  Green bottom-right, and Yellow bottom-left. Each corner province is 3x3 on
-  a 12x12 board or 4x4 on a 16x16 board.
+  Green bottom-right, and Yellow bottom-left. Each corner province scales from
+  3x3 on a 12x12 board to 4x4, 5x5, or 6x6 on the larger boards.
 - Each selected player receives one castle stack holding the selected roster:
   the 7-unit default or the 11-unit full army.
 - Unselected players have no pieces and are marked eliminated from the start.
@@ -24,8 +24,8 @@ chess rules.
   on the province resource square, or on a random free square if there is no
   resource. Resource sites in these provinces never occupy the castle square.
   Custom setups and Pawns spawned by food rebellions are unaffected.
-- Starting-position options in Hotseat and the Multiplayer lobby are **Corner
-  Position**, **Custom placement**, **Random**, and **Gentleman's Agreement**.
+- Starting-position options in the Multiplayer lobby are **Corner Position**,
+  **Custom placement**, **Random**, and **Gentleman's Agreement**.
 - Random assigns each active player a distinct province anywhere on the map;
   the seed reproduces provinces, armies, gates, terrain, and resources.
 - Gentleman's Agreement is the default and generates an initially all-rebel map. After Start Game,
@@ -35,8 +35,6 @@ chess rules.
   The host serializes competing claims and rejects duplicate, stale, invalid,
   or locked changes. Rejoining restores the selection and confirmation state;
   disconnected players are not automatically assigned or skipped.
-- In Hotseat agreement, one person switches between active players, assigns
-  distinct provinces to everyone, then confirms once for all players.
 - Agreement replaces each chosen province's rebel garrison with the normal
   player roster in its existing castle and removes its outside rebel Pawn.
   Castle squares, gates, terrain, resources, and unchosen rebels stay unchanged.
@@ -46,7 +44,7 @@ chess rules.
   in the selection screen. Objectives are initialized for the final armies.
 - Normal planning is blocked until agreement completes. Starting a new match
   clears all selections and confirmations; changing mode invalidates previews.
-- Custom placement is performed by one player before the game starts:
+- Custom placement is performed by the host before the game starts:
   - The user selects a player and piece type, then clicks or taps board squares to place pieces.
   - Sandbox piece types and quantities are unrestricted, including multiple or no Kings, Queens, or Towers; rebels may also be placed.
   - Missions requiring missing starting units are omitted. Clean dynasty can still be assigned without a King or Queen, but then cannot be completed; some sandbox armies cannot reach the normal winning score.
@@ -60,10 +58,10 @@ chess rules.
   - Seed and generation-setting changes preserve manual edits. Generate Map explicitly replaces terrain/resources after confirmation.
   - Saved sandbox setups retain the complete map, probabilities, seed, and army; multiplayer uses the same edited map.
   - Reset clears pieces without changing terrain/resources; Confirm Placement can start any army composition, including an empty board. Without generation, the editor starts from blank plains.
-  - Exit to Menu is available in the placement and player-selection screens.
+  - Exit to Menu is available from custom placement.
 - A new game resets the board, round, plans, overlays, selections, merge state,
   and combat log.
-- Opening the page shows the player-selection modal.
+- The Multiplayer host configures the match in the room lobby before starting.
 
 ### Multiplayer bots
 
@@ -169,14 +167,9 @@ chess rules.
   commit and for every request to be answered; requests do not expire silently.
   The host's Skip Disconnected Players action explicitly declines outstanding
   requests involving those players, including players who already committed.
-- In Hotseat, requests are made during planning but answered in a separate private
-  handoff stage after all players plan and before movement resolves. Only recipients
-  with pending requests are prompted, including an earlier planner receiving a
-  request from a later planner. Objectives, resources, and move controls stay hidden
-  or unavailable during review. Without requests, resolution starts as before.
 - Reset Plans and multiplayer unlocks never undo diplomacy. Snapshots/rejoins retain
   relationships, pending requests, and round locks. New games reset all relationships
-  to war and clear pending reviews; diplomacy is unavailable during setup, handoffs,
+  to war and clear pending requests; diplomacy is unavailable during setup,
   resolution, or game over.
 - Allies may occupy the same ordinary square without fighting or combining
   ownership. One stack per owner is retained; same-owner arrivals still merge.
@@ -213,8 +206,7 @@ chess rules.
 - Joint winners unanimously choose a castle owner, and separately a player to
   handle all captured prisoners through the normal keep/execute controls.
   Only victorious participants vote, not neutral bystanders.
-  Online votes belong to the authenticated room slot; Hotseat hands the device
-  to each participant. Votes and current negotiation survive guest reconnects.
+  Votes belong to the authenticated room slot and survive guest reconnects.
   Resolution waits, including for disconnected participants to rejoin.
 - Disagreement offers re-decision or unilateral war against another participant.
   This exceptional declaration bypasses the normal round lock and immediately
@@ -239,7 +231,7 @@ chess rules.
 - The cart entry and the sword/plus/coin button beside Lucky Cards open the four
   purchase buttons. Unavailable companies show turns until their next scheduled
   availability after any contract expiry. The icon highlights when a scheduled company is in the pool
-  during unlocked planning. Hotseat has no mercenary controls.
+  during unlocked planning.
 - An unlocked player with the base resources and a non-besieged on-board merge
   target can initiate one binding purchase. The host serializes auctions.
   All active players receive ten-second invitations; only eligible players may
@@ -297,7 +289,7 @@ chess rules.
   Online, committed recipients may reply, but senders must unlock to propose or
   cancel. One proposal may be pending per pair in either direction; multiple deals
   per round are allowed independently of the alliance/war round lock.
-- Requests use the alliance notification and private Hotseat review flow.
+- Requests use the alliance notification flow.
   All outstanding alliance and exchange requests must be answered before
   resolution. Online timer expiry declines unanswered exchanges; skipping
   disconnected players declines exchanges involving them.
@@ -333,12 +325,11 @@ chess rules.
 
 ### Resources
 
-- Hotseat and Multiplayer settings include **Show resource balances to other
+- The multiplayer host chooses whether to **Show resource balances to other
   players**, checked by default. When enabled, all active players' stockpiles
-  are shown during planning and multiplayer snapshots share all balances; when
-  disabled, each player sees only their own and multiplayer snapshots omit
-  opponents' balances.
-- Hotseat and Multiplayer hosts choose **8 resources**,
+  are shown during planning; when disabled, each player sees only their own and
+  multiplayer snapshots omit opponents' balances.
+- The multiplayer host chooses **8 resources**,
   **12 resources**, or **16 resources** (default) before previewing their map. Changing this choice invalidates
   the preview; the seed and mode reproduce the same resource assignments.
 - With 12 rebel provinces, the 8-resource mode covers eight randomly selected
@@ -402,8 +393,7 @@ chess rules.
   Forest concealment does not prevent raiding, and stockpile results remain private.
 - Players start with zero resources; stockpiles have no cap. Cards use
   icon-and-count rows visible only to their own player.
-  Hotseat handoff and resolution clear and hide all stockpile rows. Multiplayer
-  snapshots/rejoins carry public assignments, chances, and the last production round but only the
+  Multiplayer snapshots/rejoins carry public assignments, chances, and the last production round but only the
   recipient's stockpile. The authoritative host retains all stockpiles.
 - New games reset assignments, stockpiles, and production history.
 - Each active player's exclusively owned province starts with six food steps;
@@ -461,7 +451,7 @@ chess rules.
   conquest, and synchronize in multiplayer snapshots.
 - Lucky Cards cost 1 each of Gold, Horse, Metal, Food, and Wood during unlocked
   planning on any round. Each purchase draws independently with equal chances from
-  General Taxes, Resources Burglar, Stop Sign, Force March, Good Harvest Season,
+  General Taxes, Resources Burglar, Stop Sign, Bishop's Veil, Watchtower, Force March, Good Harvest Season,
   Sabotage Grain Storages, Incite Rebellion, Prisoner Release, Rally Home, Harrass,
   Free Upgrade, Blacksmith Gift, Builders Tax Cut, Expose Ambition, and Steal
   Mission Plans, plus Intercept Messenger in online games with at least three
@@ -474,6 +464,17 @@ chess rules.
   with no per-turn limit. General Taxes and Stop Sign may be used on any
   round; Force March may only be used on even-numbered rounds. Reset Plans does
   not undo card use or restore a spent Force March allowance.
+- Bishop's Veil targets one non-prisoner Bishop in one of the owner's board
+  stacks. The selected Bishop and its entire current stack are concealed from
+  hostile players through the current round and next five rounds. If the stack
+  splits, only the new stack containing that Bishop remains concealed; the effect
+  follows the Bishop if it moves. Invalid targets do not consume the card.
+- Watchtower lets its owner choose any board square, including occupied squares
+  and mountains, without placing a visible piece or marker. It reveals a 5x5
+  square area (up to two rows and columns in each direction) through the current
+  round and next eleven rounds. Friendly players share the resulting visibility;
+  invisible Bishops and forest concealment still apply. Invalid targets do not
+  consume the card.
 - Expose Ambition reveals one uniformly random main objective of another active,
   non-eliminated player, including allies. Completed main objectives remain in
   the pool, and repeated uses may reveal the same objective.
@@ -484,8 +485,7 @@ chess rules.
   with the target and round in the Lucky Cards menu's Private objective reports.
   Reports do not track later progress or mission replacements. Public logs never
   include the revealed contents. Online snapshots include only the recipient's
-  reports and restore them on reconnect. Hotseat handoffs hide and clear the
-  report UI; new matches clear all reports. Missing objectives and invalid
+  reports and restore them on reconnect. New matches clear all reports. Missing objectives and invalid
   targets do not consume the card. Reset Plans does not erase reports.
 - Free Upgrade applies one eligible Castle or armour upgrade without spending
   resources. Blacksmith Gift applies only an eligible armour upgrade, and
@@ -567,7 +567,7 @@ chess rules.
 
 ### Fog of war
 
-- Fog sight is selected before the match in Hotseat or by the Multiplayer host;
+- Fog sight is selected before the match by the Multiplayer host;
   Small is the default, and snapshots and reconnects carry the selection.
 - Medium and Large reveal owned provinces and all eight neighboring provinces,
   including diagonally touching ones. Small reveals owned provinces and only
@@ -596,16 +596,13 @@ chess rules.
 - Sight follows actual positions and castle ownership, not queued plans.
   Moving, merging, unmerging, captures, casualties, and re-entry recalculate
   sight; there is no remembered exploration.
-- Hotseat planning follows the current player. Hotseat resolution combines
-  active, non-eliminated players' fog sight; forest detection uses the current
-  player's adjacent Bishops.
-  Multiplayer keeps the local player's sight during planning and resolution.
+- Multiplayer keeps the local player's sight during planning and resolution.
 - Animations require both endpoints to be visible, including through any
   applicable Bishop forest detection.
   Siege markers require a friendly Tower or a visible besieger; hidden
   besiegers and garrisons are not exposed through siege announcements.
   The shared log omits non-battle coordinates concealed from any active player,
-  so later hotseat turns and multiplayer guests cannot read hidden locations.
+  so multiplayer guests cannot read hidden locations.
 - Battles still reveal their participants, game over reveals the whole board,
   and setup previews remain unfogged. Movement and combat rules are unchanged.
 - Fog is visual, not network secrecy; snapshots and reconnects carry the full
@@ -638,7 +635,6 @@ chess rules.
   preserves all log entries.
 - The Rules button opens the in-game rules modal.
 - New Game and Play Again reopen player selection.
-- A privacy overlay asks players to pass the device between planning turns.
 - During gameplay, clicking or tapping a friendly piece selects the whole stack.
 - Clicking or tapping an adjacent valid destination performs the selected move,
   merge, transfer, or unmerge action, taking priority over selecting that piece.
@@ -654,14 +650,12 @@ chess rules.
 
 ### Turn and planning model
 
-- The game is local hotseat play on one device.
-- Players plan moves privately, one player at a time.
-- The active player may plan zero, one, or multiple moves.
+- Multiplayer players plan privately and simultaneously in separate browsers.
+- Each player may plan zero, one, or multiple moves.
 - A player locks in their plan with **Commit Plans**.
-- **Reset Plans** clears only the active player's current plans, saved future
-  routes, and planning selections.
-- The next non-eliminated player receives the device.
-- Once every non-eliminated player has planned, all plans resolve simultaneously.
+- **Reset Plans** clears only that player's current plans, saved future routes,
+  and planning selections.
+- Once every non-eliminated player has committed, all plans resolve simultaneously.
 - Planned moves are displayed with arrows:
   - Green: ordinary move, merge, transfer, or valid traced route.
   - Yellow: an invalid traced step and its dependent suffix.
@@ -670,16 +664,14 @@ chess rules.
 - The round number increments after resolution.
 - The pre-game planning timer accepts a whole-number duration in seconds
   or minutes, shared by every player each round; it defaults to 40 seconds and can be disabled.
-- At zero, queued plans (including empty plans) commit automatically. Hotseat
-  starts each timer when planning begins, not during privacy handoffs, province
-  selection, alliance review, or resolution. Manual commitment stops that timer.
+- At zero, queued plans (including empty plans) commit automatically. Manual
+  commitment stops that timer.
 - Online timers share a host-authoritative deadline. Timed guests send private
   validated drafts to the host; expiry commits the latest received drafts even
   for disconnected players and declines unanswered alliance and exchange requests. Plans
   cannot be edited or unlocked after expiry. Rejoining preserves the deadline
   and the last draft received by the host; each new round gets a fresh limit.
-- The objective checklist shows only the current player's
-  objectives and score, clearing its contents during hotseat handoff and resolution.
+- The objective checklist shows only the current player's objectives and score.
 
 ### Path tracing
 
@@ -710,7 +702,7 @@ chess rules.
   follow captured, retreating, merged, or missing groups. A castle exit/unmerge
   tracks the detached group's identity, not the stationary source remainder.
 - Routes are private to their owner during planning and commitment, hidden during
-  handoffs and resolution, and reset for a new match. Multiplayer sends private
+  resolution, and reset for a new match. Multiplayer sends private
   route drafts to the host even without a timer; snapshots/reconnects restore only
   the receiving player's routes and the next queued action, never opponents'
   routes. Unlocking alone does not erase a saved route.
@@ -742,7 +734,7 @@ chess rules.
 - A new siege may start on any round, including even rounds when Pawns are
   otherwise inactive, but requires 1 Food and 1 Wood. The cost is paid once per
   Castle siege; later attacker stacks joining it are free.
-- This rule applies to both hotseat and multiplayer games. Other non-Pawn
+- This rule applies to multiplayer games. Other non-Pawn
   pieces and stacks retain their normal movement on every round.
 - Every unit has a stable human-readable name based on its player and type:
   - Player A: `Ap1`-`Ap4`, `Aq1`, `Ar1`-`Ar2`, `An1`-`An2`, `Ab1`-`Ab2`, `Ak1`.
@@ -1147,23 +1139,21 @@ chess rules.
 - Mission magnifiers highlight targets without changing fog. Moving unit,
   resource, and castle locations follow current board positions; province
   missions also highlight the target unit and relevant province. Player-only
-  missions point to the current capital. Highlights disappear on board redraw
-  or handoff.
+  missions point to the current capital. Highlights disappear on board redraw.
 - Eliminated players are skipped during future planning.
 - Remaining pieces owned by eliminated players are gray and stationary, but may
   still be attacked and included in collision battles.
-- Hotseat setup and the multiplayer host choose separate positive integer victory
+- The multiplayer host chooses separate positive integer victory
   and negative integer defeat thresholds, defaulting to 24 and -24. These apply
   to every player for the entire match and are synchronized to online clients.
 - The game enters `GAME_OVER` when a non-eliminated player reaches the victory
   threshold. Simultaneous winners share victory; a lone survivor must still reach it.
 - If no active player remains, the UI shows a draw.
-- The game-over modal can start another game through player selection.
+- The game-over modal lets the multiplayer host start another match in the room.
 
 ### Main menu and online multiplayer
 
-- The page opens on a main menu with **Hotseat** (all behavior above, unchanged)
-  and **Multiplayer**.
+- The page opens on a main menu offering online **Multiplayer** only.
 - Multiplayer uses Supabase with the host-as-authority model. The room
   creator's browser runs all rules, dice, and resolution; other browsers plan
   their own colour and mirror the host's board, combat log, and battle window.
@@ -1179,7 +1169,7 @@ chess rules.
 - Only the room creator can press Start Battle and Proceed in manual mode; the
   host runs automatic battle countdowns when enabled. The battle winner can
   decide captured units' fates from their own battle window.
-- **Leave Siege** is a planned action in both multiplayer and Hotseat.
+- **Leave Siege** is a planned multiplayer action.
   It replaces any other plan for that catapult, so the besieging
   stack does nothing else that round, and is applied during the movement phase.
   A traced route may continue from its existing square on later rounds.
@@ -1327,8 +1317,8 @@ clarification rather than guessing.
 - Randomness is intentionally non-deterministic; reproducible replays are not
   currently supported.
 - The game has no dedicated game server, permanent accounts, or AI opponents.
-  Hotseat is client-only; multiplayer uses anonymous Supabase sessions and a
-  database relay, while gameplay remains authoritative in the host browser.
+  Multiplayer uses anonymous Supabase sessions and a database relay, while
+  gameplay remains authoritative in the host browser.
 - Multiplayer: a locked-in plan cannot be edited; unlock first. A reload of a
   client restores its locked plan and saved routes from the host. Timed drafts
   and current plans attached to saved routes also restore. An untimed unlocked

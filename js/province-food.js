@@ -13,10 +13,10 @@ function reconcileProvinceFood() {
 function canRefillProvinceFood(player, province) {
     return Number.isInteger(province) && province >= 0 && province < 16 &&
         !isMercenaryActionBlocked(player) &&
-        player >= 1 && player <= 4 && gameState.activePlayers[player - 1] &&
+        player >= 1 && player <= PLAYERS.length && gameState.activePlayers[player - 1] &&
         !gameState.eliminated[player - 1] &&
         ['PLANNING', 'COMMITTED'].includes(gameState.phase) &&
-        (!gameState.multiplayer || !gameState.committed[player - 1]) &&
+        !gameState.committed[player - 1] &&
         getProvinceOwners(gameState.board)[province] === player &&
         gameState.provinceFoodOwners[province] === player &&
         gameState.provinceFood[province] < PROVINCE_FOOD_MAX &&
@@ -47,13 +47,13 @@ function rebelProvince(province, owner, completedRound) {
                 unit.originalPlayer === REBEL_PLAYER_ID);
             releasedRebels.push(...rebelPrisoners.map(restorePrisoner));
             const players = new Set(occupants.map(unit => isPrisoner(unit)
-                ? unit.originalPlayer || unit.player : unit.player));
+                ? unit.originalPlayer ?? unit.player : unit.player));
             players.forEach(player => {
                 if (player === REBEL_PLAYER_ID && occupants.every(unit =>
-                    (unit.originalPlayer || unit.player) !== player || isPrisoner(unit))) return;
-                if (player < 1 || player > 4) throw new Error('Invalid owner of a Tower occupant.');
+                    (unit.originalPlayer ?? unit.player) !== player || isPrisoner(unit))) return;
+                if (player < 1 || player > PLAYERS.length) throw new Error('Invalid owner of a Tower occupant.');
                 const prisoners = occupants.filter(unit => isPrisoner(unit) &&
-                    (unit.originalPlayer || unit.player) === player);
+                    (unit.originalPlayer ?? unit.player) === player);
                 const troops = occupants.filter(unit => !isPrisoner(unit) && unit.player === player);
                 queueRetreat(player, troops, [r, c], false, completedRound);
                 queueRetreat(player, prisoners.map(restorePrisoner), [r, c], true, completedRound);

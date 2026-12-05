@@ -18,9 +18,9 @@ const api = vm.runInContext(`({
     createStartingBoard, getProvinceIndex
 })`, context);
 
-assert.deepEqual(Array.from(api.sizes), [12, 16]);
+assert.deepEqual(Array.from(api.sizes), [12, 16, 20, 24]);
 api.state.startingPosition = 'corner';
-for (const size of [10, 14]) {
+for (const size of [10, 14, 18, 22]) {
     assert.throws(() => api.initBoard(null, size), /Unsupported board size/);
 }
 
@@ -110,7 +110,7 @@ for (let player = 1; player <= 2; player++) {
     }
 }
 assert(api.isValidSavedSetup({ activePlayers: [true, true, false, false], board: smallSetup }));
-for (const size of [10, 14]) {
+for (const size of [10, 14, 18, 22]) {
     assert(!api.isValidSavedSetup({
         activePlayers: [true, true, false, false],
         board: Array.from({ length: size }, () => Array(size).fill(null))

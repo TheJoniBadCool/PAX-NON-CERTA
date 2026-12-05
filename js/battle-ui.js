@@ -133,7 +133,7 @@ function renderCaptureChoices() {
     btnProceedBattle.disabled = Boolean(pending);
     if (typeof battleCaptureChoicesUpdated === 'function') battleCaptureChoicesUpdated();
     if (!pending) return;
-    const canChoose = !gameState.multiplayer || gameState.turnIndex + 1 === pending.player;
+    const canChoose = gameState.turnIndex + 1 === pending.player;
     const heading = document.createElement('div');
     heading.innerText = `P${pending.player}: choose each captured unit's fate${canChoose ? '' : ' — waiting for the winner'}.`;
     container.appendChild(heading);

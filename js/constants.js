@@ -9,16 +9,69 @@ const PIECE_SVGS = {
     'catapult': `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M9 37h27v3H9zM15 34h15l-2-17h-3l-1 8-4-8h-3z"/><path d="M19 18c-4-4-5-8-3-12 5 1 8 4 9 8l-2 4zM25 14l12-7-2 8-8 4z"/><circle cx="16" cy="8" r="2"/></svg>`
 };
 
-const PLAYERS = [
-    { id: 1, name: 'Red', colorName: 'Red', color: '#ef4444', class: 'piece-p1' },
-    { id: 2, name: 'Blue', colorName: 'Blue', color: '#3b82f6', class: 'piece-p2' },
-    { id: 3, name: 'Green', colorName: 'Green', color: '#10b981', class: 'piece-p3' },
-    { id: 4, name: 'Yellow', colorName: 'Yellow', color: '#eab308', class: 'piece-p4' }
+const PLAYER_COLORS = [
+    '#F5222D', '#155EEF', '#16A34A', '#FFD600',
+    '#FF7900', '#8B2BE2', '#800020', '#00CFE8',
+    '#85451F', '#A8E600', '#006B54', '#FFFFFF',
+    '#FA8072', '#4030B5', '#FFB36B', '#737D00'
 ];
-const REBEL_PLAYER_ID = 5;
+const PLAYER_COLOR_NAMES = [
+    'Red', 'Blue', 'Green', 'Yellow', 'Orange', 'Violet', 'Burgundy', 'Cyan',
+    'Brown', 'Lime', 'Deep Green', 'White', 'Salmon', 'Indigo', 'Peach', 'Olive'
+];
+const PLAYERS = PLAYER_COLORS.map((color, index) => ({
+    id: index + 1, name: PLAYER_COLOR_NAMES[index], colorName: PLAYER_COLOR_NAMES[index],
+    color, class: `piece-p${index + 1}`
+}));
+const MAX_PLAYERS = PLAYERS.length;
+const REBEL_PLAYER_ID = 0;
 const REBEL_PLAYER = { id: REBEL_PLAYER_ID, name: 'Rebels', colorName: 'Grey', color: '#94a3b8', class: 'piece-p1 piece-eliminated' };
-const PLAYER_CODES = ['A', 'B', 'C', 'D', 'R'];
-const BOARD_SIZES = [12, 16];
+const PLAYER_CODES = Array.from({ length: MAX_PLAYERS }, (_, index) => String.fromCharCode(65 + index));
+
+function applyPlayerColors(colors) {
+    if (!Array.isArray(colors) || colors.length !== PLAYERS.length ||
+        new Set(colors).size !== colors.length || colors.some(color => !PLAYER_COLORS.includes(color))) {
+        throw new Error('Player colors must be a unique assignment of the 16-color palette.');
+    }
+    PLAYERS.forEach((player, index) => {
+        const colorName = PLAYER_COLOR_NAMES[PLAYER_COLORS.indexOf(colors[index])];
+        if (player.name === player.colorName) player.name = colorName;
+        player.color = colors[index];
+        player.colorName = colorName;
+        document.documentElement.style.setProperty(`--p${player.id}-color`, player.color);
+    });
+}
+
+function randomizePlayerColors() {
+    const colors = PLAYER_COLORS.slice(0, PLAYERS.length);
+    for (let index = colors.length - 1; index > 0; index--) {
+        const other = Math.floor(Math.random() * (index + 1));
+        [colors[index], colors[other]] = [colors[other], colors[index]];
+    }
+    applyPlayerColors(colors);
+}
+
+function choosePlayerColor(index, color, roster, count) {
+    if (!Number.isInteger(index) || index < 0 || index >= count ||
+        !roster[index] || roster[index].bot) return 'Only human players can choose their own color.';
+    if (!PLAYER_COLORS.includes(color)) return 'Choose a color from the 16-color palette.';
+    const owner = PLAYERS.findIndex(player => player.color === color);
+    if (owner === index) return null;
+    if (owner < count && roster[owner] && !roster[owner].bot) {
+        return 'That color is already assigned to another human player.';
+    }
+    const colors = PLAYERS.map(player => player.color);
+    // A displaced bot can receive any color not held by another human.
+    const candidates = PLAYERS.map((_, other) => other).filter(other =>
+        other !== owner && (other === index || other >= count || !roster[other] || roster[other].bot));
+    const replacement = owner < count && roster[owner]?.bot
+        ? candidates[Math.floor(Math.random() * candidates.length)] : index;
+    [colors[owner], colors[replacement]] = [colors[replacement], colors[owner]];
+    [colors[index], colors[replacement]] = [colors[replacement], colors[index]];
+    applyPlayerColors(colors);
+    return null;
+}
+const BOARD_SIZES = [12, 16, 20, 24];
 const STARTING_ARMY_PRESETS = {
     default: ['r', 'b', 'p', 'p', 'n', 'q', 'k'],
     full: ['r', 'b', 'p', 'p', 'n', 'q', 'b', 'p', 'p', 'n', 'k']
@@ -47,8 +100,19 @@ function getResourceProductionInterval(interval = gameState.resourceProductionIn
 }
 
 function createResourceStockpiles() {
-    return Array.from({ length: 4 }, () =>
+    return Array.from({ length: MAX_PLAYERS }, () =>
         Object.fromEntries(RESOURCE_TYPES.map(resource => [resource.key, 0])));
+}
+
+function getStartingPlayerLimit(mode, provinceCount) {
+    if (mode === 'custom') return MAX_PLAYERS;
+    if (!Number.isInteger(provinceCount) || provinceCount < 1 || provinceCount > 6) {
+        throw new Error('Starting provinces must be a whole number from 1 to 6.');
+    }
+    if (mode === 'corner' && provinceCount > 4) {
+        throw new Error('Corner Position supports at most 4 starting provinces.');
+    }
+    return mode === 'corner' ? 4 : Math.floor(16 / provinceCount);
 }
 
 function getPlayerInfo(playerId) {
@@ -56,9 +120,10 @@ function getPlayerInfo(playerId) {
 }
 
 function getPlayerZone(playerIndex, boardSize = gameState.boardSize) {
-    const minRow = playerIndex >= 2 ? boardSize - 4 : 0;
-    const minColumn = playerIndex === 1 || playerIndex === 2 ? boardSize - 4 : 0;
-    return [minRow, minColumn, minRow + 3, minColumn + 3];
+    const provinceSize = boardSize / 4;
+    const minRow = playerIndex >= 2 ? boardSize - provinceSize : 0;
+    const minColumn = playerIndex === 1 || playerIndex === 2 ? boardSize - provinceSize : 0;
+    return [minRow, minColumn, minRow + provinceSize - 1, minColumn + provinceSize - 1];
 }
 
 const CASUALTY_WEIGHTS = { k: 0.5, q: 0.1, b: 0.15, n: 0.2, p: 0.25, r: 0 };

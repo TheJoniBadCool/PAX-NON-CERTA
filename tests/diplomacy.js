@@ -23,13 +23,12 @@ function element(id) {
     return elements.get(id);
 }
 const panels = [1, 2, 3, 4].map(id => element(`diplomacy-actions-p${id}`));
-panels.push(element('alliance-review-requests'));
 let resolutions = 0;
 const context = vm.createContext({
-    console, clearTimeout() {},
+    console, setTimeout() { return 1; }, clearTimeout() {},
     document: {
         getElementById: element,
-        querySelectorAll: selector => selector === '.diplomacy-actions, #alliance-review-requests' ? panels : []
+        querySelectorAll: selector => selector === '.diplomacy-actions' ? panels : []
     },
     window: { addEventListener() {} },
     bindBoardInteractions() {}, saveCustomSetup() {}, renderBoard() {},
@@ -43,18 +42,25 @@ context.finishResolution = () => { resolutions++; };
 vm.runInContext("resolveAllMoves = () => { gameState.phase = 'RESOLVING'; finishResolution(); }; logAction = () => {};", context);
 const api = vm.runInContext(`({
     state: gameState, getDiplomacyPair, getPendingAllianceRequests, applyDiplomacyAction,
-    renderPlayerDiplomacy, beginAllianceReview, startNewGame, applyResourceTradeAction, refreshResourceTotals
+    renderPlayerDiplomacy, startNewGame, applyResourceTradeAction, refreshResourceTotals
 })`, context);
 const state = api.state;
+context.Multiplayer.requestDiplomacy = (target, action) =>
+    api.applyDiplomacyAction(state.turnIndex, target, action) === null;
+context.Multiplayer.requestResourceTrade = async (target, action, terms, id) =>
+    api.applyResourceTradeAction(state.turnIndex, target, action, terms, id) === null;
 const pair = () => api.getDiplomacyPair(0, 1);
 const act = (actor, target, action) => api.applyDiplomacyAction(actor, target, action);
-const reset = () => state.reset();
+const reset = () => {
+    state.reset();
+    state.multiplayer = true;
+};
 const click = (panel, target, action) => element(panel).handlers.click({
     target: { closest: selector => selector === 'button[data-diplomacy-action]'
         ? { dataset: { target: String(target), diplomacyAction: action } } : null }
 });
 
-assert.equal(state.diplomacy.length, 6);
+assert.equal(state.diplomacy.length, 120);
 assert(state.diplomacy.every(pair => pair.status === 'war' && pair.requestedBy === null));
 assert.equal(pair(), api.getDiplomacyPair(1, 0), 'Relationships are symmetric');
 assert.equal(api.getDiplomacyPair(0, 0), undefined);
@@ -67,12 +73,11 @@ state.activePlayers[1] = true;
 state.eliminated[1] = true;
 assert(act(0, 1, 'request'), 'Eliminated players cannot receive requests');
 reset();
-for (const phase of ['STARTING_POSITION', 'TRANSITION', 'RESOLVING', 'GAME_OVER', 'ALLIANCE_REVIEW']) {
+for (const phase of ['STARTING_POSITION', 'TRANSITION', 'RESOLVING', 'GAME_OVER']) {
     state.phase = phase;
     assert(act(0, 1, 'request'), `Cannot initiate diplomacy in ${phase}`);
 }
 reset();
-assert(act(1, 0, 'request'), 'Hotseat actors must be the current planner');
 assert.equal(act(0, 1, 'request'), null);
 assert.equal(pair().status, 'war', 'Requests do not immediately create alliances');
 assert.equal(pair().requestedBy, 0);
@@ -81,8 +86,6 @@ assert.equal(api.getPendingAllianceRequests(1).length, 1);
 assert.equal(api.getPendingAllianceRequests(0).length, 0);
 assert(act(0, 1, 'accept'), 'Senders cannot accept their own request');
 state.turnIndex = 1;
-assert(act(1, 0, 'accept'), 'Hotseat replies wait until the review stage');
-state.phase = 'ALLIANCE_REVIEW';
 assert.equal(act(1, 0, 'accept'), null);
 assert.equal(pair().status, 'allied');
 assert.equal(pair().requestedBy, null);
@@ -96,10 +99,6 @@ assert(act(1, 0, 'request'), 'War declarations lock the pair through this round'
 state.round++;
 assert.equal(act(1, 0, 'request'), null);
 state.turnIndex = 0;
-state.phase = 'ALLIANCE_REVIEW';
-assert.equal(act(0, 1, 'decline'), null);
-assert.equal(pair().status, 'war');
-state.phase = 'PLANNING';
 assert(act(0, 1, 'request'), 'Declining also locks the pair through this round');
 state.round++;
 assert.equal(act(0, 1, 'request'), null, 'Declined requests can be retried next round');
@@ -120,7 +119,7 @@ const before = JSON.stringify(state.diplomacy);
 assert(act(0, 2, 'invalid'));
 assert.equal(JSON.stringify(state.diplomacy), before, 'Rejected actions must not mutate state');
 
-for (const multiplayer of [false, true]) {
+for (const multiplayer of [true]) {
     reset();
     state.multiplayer = multiplayer;
     const captive = (id, owner, originalPlayer) => ({
@@ -148,7 +147,7 @@ for (const multiplayer of [false, true]) {
     assert.equal(act(0, 1, 'request'), null);
     assert.equal(red.contents.length, 3, 'A request alone does not release prisoners');
     state.turnIndex = 1;
-    state.phase = multiplayer ? 'COMMITTED' : 'ALLIANCE_REVIEW';
+    state.phase = 'COMMITTED';
     state.committed[0] = state.committed[1] = true;
     assert.equal(act(1, 0, 'accept'), null);
     assert.deepEqual(Array.from(red.contents, unit => unit.id), ['red-soldier', 'green-captive']);
@@ -208,10 +207,10 @@ assert.match(element('diplomacy-actions-p2').innerHTML, /Alliance request pendin
 assert.match(element('diplomacy-actions-p2').innerHTML,
     /^<button[^>]*data-trade-action="propose"[^>]*>[^]*<\/button><span class="diplomacy-pending"/,
     'Exchange remains available to the left of a pending alliance');
-assert.doesNotMatch(element('diplomacy-actions-p2').innerHTML, /data-diplomacy-action="accept"/,
-    'Hotseat approvals must not appear during planning');
-state.multiplayer = true;
 state.turnIndex = 1;
+api.renderPlayerDiplomacy(0);
+assert.match(element('diplomacy-actions-p1').innerHTML, /data-diplomacy-action="accept"/,
+    'Online recipients can answer requests during planning');
 state.phase = 'COMMITTED';
 state.committed[1] = true;
 api.renderPlayerDiplomacy(0);
@@ -263,39 +262,6 @@ assert.match(element('diplomacy-p2').innerHTML, /aria-label="No allies".*diploma
     'The handshake remains visible without active opponents');
 assert.doesNotMatch(element('diplomacy-p2').innerHTML, /diplomacy-separator|diplomacy-ball/);
 
-reset();
-click('diplomacy-actions-p2', 1, 'request');
-state.turnIndex = 3;
-click('diplomacy-actions-p1', 0, 'request');
-element('btn-finish-plan').handlers.click();
-assert.equal(state.phase, 'TRANSITION', 'The last planner hands off for approval, not resolution');
-assert.equal(state.turnIndex, 1);
-assert.equal(resolutions, 0);
-assert(element('privacy-desc').innerText.includes('review your alliance and exchange requests'));
-element('btn-privacy-ready').handlers.click();
-assert.equal(state.phase, 'ALLIANCE_REVIEW');
-assert(!element('alliance-review-modal').classList.contains('hidden'));
-assert(element('objectives-panel').classList.contains('hidden'), 'Review must not reveal private plans/objectives');
-element('btn-finish-plan').handlers.click();
-assert.equal(resolutions, 0, 'Committing cannot bypass approval');
-click('alliance-review-requests', 0, 'accept');
-assert.equal(pair().status, 'allied');
-assert.equal(state.phase, 'TRANSITION');
-assert.equal(state.turnIndex, 0, 'The first planner can answer the last planner after all planning');
-assert(element('alliance-review-modal').classList.contains('hidden'));
-element('btn-privacy-ready').handlers.click();
-click('alliance-review-requests', 3, 'decline');
-assert.equal(resolutions, 1, 'Resolution begins exactly once after the last answer');
-assert.equal(state.diplomacyReviewer, null);
-assert.equal(api.getPendingAllianceRequests().length, 0);
-assert(element('alliance-review-modal').classList.contains('hidden'));
-
-api.startNewGame([true, true, true, true]);
-assert(state.diplomacy.every(pair => pair.status === 'war' && pair.changedRound === 0));
-assert.equal(state.diplomacyReviewer, null, 'Starting a new match clears review state');
-state.turnIndex = 3;
-element('btn-finish-plan').handlers.click();
-assert.equal(resolutions, 2, 'Without requests, Hotseat goes directly to resolution');
 const html = fs.readFileSync('PaxNonCerta.html', 'utf8');
 for (const id of [1, 2, 3, 4]) {
     assert.match(html, new RegExp(`class="player-card-heading"><span class="player-name">[^<]*</span><span class="player-actions">[^]*?<span id="diplomacy-actions-p${id}"`),
@@ -324,57 +290,32 @@ assert.match(element('resource-trade-amounts').innerHTML, /name="give-stone"/);
 assert.match(element('resource-trade-amounts').innerHTML, /name="receive-gold"/);
 const form = element('resource-trade-form');
 form.elements = { namedItem: name => ({ valueAsNumber: name === 'give-gold' ? 4 : name === 'receive-wood' ? 3 : 0 }) };
-form.handlers.submit({ preventDefault() {}, currentTarget: form });
-assert.equal(state.resourceTrades.length, 1, 'The form sends the selected amounts');
-assert.equal(state.resourceTrades[0].give.gold, 4);
-assert.equal(state.resourceTrades[0].receive.wood, 3);
-assert(element('resource-trade-modal').classList.contains('hidden'));
-api.renderPlayerDiplomacy(1);
-assert.match(element('diplomacy-actions-p2').innerHTML, /Cancel exchange/);
-assert.match(element('diplomacy-actions-p2').innerHTML, /data-trade-action="propose"[^>]* disabled>/,
-    'A pending exchange disables the exchange icon');
-assert.doesNotMatch(element('diplomacy-actions-p2').innerHTML, /Accept exchange/);
-state.multiplayer = true;
-state.turnIndex = 1;
-state.phase = 'COMMITTED';
-state.committed[1] = true;
-api.renderPlayerDiplomacy(0);
-assert.match(element('diplomacy-actions-p1').innerHTML, /Accept exchange/);
-assert.match(element('diplomacy-actions-p1').innerHTML, /Decline exchange/);
-assert(element('card-p1').classList.contains('diplomacy-incoming'));
-state.multiplayer = false;
-state.phase = 'PLANNING';
-state.turnIndex = 3;
-api.beginAllianceReview();
-assert.equal(state.turnIndex, 1, 'Resource-only requests trigger the private review handoff');
-element('btn-privacy-ready').handlers.click();
-assert.match(element('alliance-review-requests').innerHTML, /Accept exchange/);
-state.board[0][0].contents[0].resourceStockpile.gold = 0;
-api.refreshResourceTotals();
-tradeClick('alliance-review-requests', 0, 'accept');
-assert.equal(resolutions, 2, 'An unaffordable exchange cannot start resolution');
-assert.match(element('alliance-review-error').innerText, /both players/);
-assert.equal(state.resources[1].wood, 10, 'An unaffordable exchange never partly charges the recipient');
-tradeClick('alliance-review-requests', 0, 'decline');
-assert.equal(resolutions, 3);
-assert(element('alliance-review-modal').classList.contains('hidden'));
-
-state.phase = 'PLANNING';
-state.turnIndex = 0;
-assert.equal(api.applyResourceTradeAction(0, 1, 'propose', { give: {}, receive: { wood: 1 } }), null);
-assert.equal(act(0, 1, 'request'), null);
-state.turnIndex = 3;
-api.beginAllianceReview();
-element('btn-privacy-ready').handlers.click();
-click('alliance-review-requests', 0, 'decline');
-assert.equal(state.phase, 'ALLIANCE_REVIEW', 'Answering an alliance must still wait for the exchange');
-assert.equal(resolutions, 3);
-tradeClick('alliance-review-requests', 0, 'accept');
-assert.equal(resolutions, 4);
-assert.equal(state.resources[0].wood, 11);
-assert.equal(state.resources[1].wood, 9);
-state.resourceTrades = [{ id: 99, from: 0, to: 1 }];
-api.startNewGame([true, true, true, true]);
-assert.equal(state.resourceTrades.length, 0, 'A new game clears exchange proposals');
-assert.equal(state.nextResourceTradeId, 1);
-console.log('Diplomacy state, UI, and Hotseat lifecycle checks passed.');
+async function finishResourceTradeChecks() {
+    await form.handlers.submit({ preventDefault() {}, currentTarget: form });
+    assert.equal(state.resourceTrades.length, 1, 'The form sends the selected amounts');
+    assert.equal(state.resourceTrades[0].give.gold, 4);
+    assert.equal(state.resourceTrades[0].receive.wood, 3);
+    assert(element('resource-trade-modal').classList.contains('hidden'));
+    api.renderPlayerDiplomacy(1);
+    assert.match(element('diplomacy-actions-p2').innerHTML, /Cancel exchange/);
+    assert.match(element('diplomacy-actions-p2').innerHTML, /data-trade-action="propose"[^>]* disabled>/,
+        'A pending exchange disables the exchange icon');
+    assert.doesNotMatch(element('diplomacy-actions-p2').innerHTML, /Accept exchange/);
+    state.turnIndex = 1;
+    state.phase = 'COMMITTED';
+    state.committed[1] = true;
+    api.renderPlayerDiplomacy(0);
+    assert.match(element('diplomacy-actions-p1').innerHTML, /Accept exchange/);
+    assert.match(element('diplomacy-actions-p1').innerHTML, /Decline exchange/);
+    assert(element('card-p1').classList.contains('diplomacy-incoming'));
+    state.resourceTrades = [{ id: 99, from: 0, to: 1 }];
+    vm.runInContext('updatePlayerCards = () => {};', context);
+    api.startNewGame([true, true, true, true]);
+    assert.equal(state.resourceTrades.length, 0, 'A new game clears exchange proposals');
+    assert.equal(state.nextResourceTradeId, 1);
+    console.log('Multiplayer diplomacy state, UI, and resource exchange checks passed.');
+}
+finishResourceTradeChecks().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

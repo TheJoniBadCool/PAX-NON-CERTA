@@ -1,4 +1,4 @@
-const PLAYER_ICONS = ['🔴', '🔵', '🟢', '🟡'];
+const PLAYER_ICONS = Array(PLAYERS.length).fill('●');
 
 function renderRetreatTable() {
     gameState.retreating.forEach((entries, index) => {
@@ -55,28 +55,6 @@ function renderPrisoners() {
     });
 }
 
-function showPrivacyOverlay() {
-    gameState.tracingPathId = null;
-    gameState.pendingPathAction = null;
-    gameState.phase = 'TRANSITION';
-    gameState.lockedPieceIds = new Set();
-    gameState.pendingMerge = null;
-    gameState.selectedHeldPiece = null;
-    gameState.pendingTransfer = null;
-    mergePrompt.classList.add('hidden');
-    pieceTooltip.classList.add('hidden');
-    document.getElementById('siege-prepare-popup').classList.add('hidden');
-    document.getElementById('purchase-requirements').classList.add('hidden');
-    const player = PLAYERS[gameState.turnIndex];
-    privacyIcon.innerText = '🛡️';
-    privacyIcon.style.background = player.color;
-    privacyTitle.innerText = `Pass Device to ${player.name} (Player ${player.id})`;
-    privacyDesc.innerText = `Previous player locked in their plans. Please hand the device to ${player.name}.`;
-    updatePlayerCards();
-    renderBoard();
-    privacyOverlay.classList.remove('hidden');
-}
-
 function updateRoundDisplay() {
     roundTagEl.innerText = `Round ${gameState.round}`;
     const completedRounds = gameState.round - 1;
@@ -100,16 +78,15 @@ let completedGoalsPlayer = null;
 
 function renderObjectives() {
     const panel = document.getElementById('objectives-panel');
-    const visible = gameState.multiplayer || gameState.phase === 'PLANNING';
-    panel.classList.toggle('hidden', !visible);
+    panel.classList.remove('hidden');
     const rows = document.getElementById('objectives-list');
     const temporaryPanel = document.getElementById('temporary-objectives-panel');
     const temporaryRows = document.getElementById('temporary-objectives-list');
     const completedGoals = document.getElementById('completed-goals');
     const completedObjectives = document.getElementById('completed-objectives-list');
     const completedMissions = document.getElementById('completed-missions-list');
-    if (!visible || completedGoalsPlayer !== gameState.turnIndex) completedGoals.open = false;
-    completedGoalsPlayer = visible ? gameState.turnIndex : null;
+    if (completedGoalsPlayer !== gameState.turnIndex) completedGoals.open = false;
+    completedGoalsPlayer = gameState.turnIndex;
     completedObjectives.innerHTML = '';
     completedMissions.innerHTML = '';
     rows.innerHTML = '';
@@ -117,7 +94,6 @@ function renderObjectives() {
     temporaryPanel.classList.add('hidden');
     document.getElementById('objectives-score').innerText = '';
     document.getElementById('temporary-objectives-summary').innerText = '';
-    if (!visible) return;
     const index = gameState.turnIndex;
     document.getElementById('objectives-title').innerText = `${PLAYERS[index].name} objectives and missions`;
     document.getElementById('objectives-score').innerText =
@@ -198,6 +174,12 @@ function renderLuckyCards(player, visible) {
                 (card.type === 'intercept' || !gameState.eliminated[other.id - 1]) &&
                 (card.type !== 'spy-plans' || !gameState.committed[other.id - 1])).map(other =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${other.id}">${escapeHtml(other.name)}</button>`).join('')
+            : card.type === 'bishop-invisibility'
+            ? getBishopStackTargets(player).map(({ unit, piece, row, column }) =>
+                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(unit.id)}">Bishop · ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`
+            ).join('') || '<span>No eligible Bishops on the board.</span>'
+            : card.type === 'watchtower'
+            ? `<button type="button" class="resource-purchase-button" data-lucky-place="${escapeHtml(card.id)}">Choose a square on the board</button>`
             : card.type === 'sabotage'
             ? getProvinceOwners(gameState.board).map((owner, province) => {
                 const food = gameState.provinceFood[province];
@@ -256,17 +238,19 @@ function updatePlayerCards() {
     const tradeModal = document.getElementById('resource-trade-modal');
     if (!tradeModal.classList.contains('hidden') &&
         (gameState.phase !== 'PLANNING' || gameState.eliminated[gameState.turnIndex] ||
-            (gameState.multiplayer && gameState.committed[gameState.turnIndex]))) {
+            gameState.committed[gameState.turnIndex])) {
         tradeModal.classList.add('hidden');
     }
     if (!tradeModal.classList.contains('hidden')) updateResourceTradeAvailability();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < PLAYERS.length; i++) {
         const card = document.getElementById(`card-p${i + 1}`);
+        card.style.display = gameState.activePlayers[i] ? '' : 'none';
         const badge = document.getElementById(`badge-p${i + 1}`);
         const hordeBadge = document.getElementById(`horde-p${i + 1}`);
         let hideBadge = false;
         card.querySelector('.player-name').innerText =
             `${PLAYER_ICONS[i]} ${PLAYERS[i].name}`;
+        card.querySelector('.player-name').style.color = PLAYERS[i].color;
         hordeBadge.classList.toggle('hidden',
             !gameState.activePlayers[i] || !gameState.horde[i]);
 
@@ -275,28 +259,19 @@ function updatePlayerCards() {
             badge.innerText = 'ELIMINATED';
             badge.style.background = 'rgba(148, 163, 184, 0.2)';
             badge.style.color = '#94a3b8';
-        } else if (gameState.multiplayer) {
+        } else {
             const info = Multiplayer.getBadge(i);
             card.className = `player-card player-p${i + 1}${i === gameState.turnIndex ? ' active-turn' : ''}`;
             badge.innerText = info.text;
             hideBadge = !!info.hidden;
             badge.style.background = info.ready ? `${PLAYERS[i].color}33` : 'rgba(255,255,255,0.05)';
             badge.style.color = info.ready ? PLAYERS[i].color : 'var(--text-muted)';
-        } else if (i === gameState.turnIndex && gameState.phase === 'PLANNING') {
-            card.className = `player-card player-p${i + 1} active-turn`;
-            badge.innerText = '';
-            hideBadge = true;
-        } else {
-            card.className = `player-card player-p${i + 1}`;
-            badge.innerText = '';
-            hideBadge = true;
         }
         badge.classList.toggle('hidden', hideBadge);
         const resources = document.getElementById(`resources-p${i + 1}`);
-        const resourcePhaseVisible = gameState.multiplayer || gameState.phase === 'PLANNING';
         const currentPlayerCanManage = i === gameState.turnIndex && gameState.activePlayers[i] &&
-            resourcePhaseVisible;
-        const resourcesVisible = gameState.activePlayers[i] && resourcePhaseVisible &&
+            ['PLANNING', 'COMMITTED'].includes(gameState.phase);
+        const resourcesVisible = gameState.activePlayers[i] &&
             (i === gameState.turnIndex || gameState.showResourcesToOthers);
         resources.classList.toggle('hidden', !resourcesVisible);
         resources.innerHTML = resourcesVisible ? RESOURCE_TYPES.map(resource =>
@@ -320,9 +295,7 @@ function updatePlayerCards() {
     if (typeof PrivateChat !== 'undefined') PrivateChat.renderButtons();
     playResourceProductionAnimations();
     const p = PLAYERS[gameState.turnIndex];
-    activePlayerNameEl.innerText = gameState.multiplayer
-        ? `You are ${p.name} (Player ${p.id})`
-        : `${p.name} (Player ${p.id}) Turn`;
+    activePlayerNameEl.innerText = `You are ${p.name} (Player ${p.id})`;
     activePlayerNameEl.style.color = p.color;
     if (gameState.multiplayer) Multiplayer.refreshControls();
     updateRoundDisplay();
@@ -354,20 +327,20 @@ function formatResourceTradeAmounts(amounts) {
     return Object.keys(nonzero).length ? formatResourceCost(nonzero) : 'Nothing';
 }
 
-function renderResourceTrade(trade, viewer, review = false) {
+function renderResourceTrade(trade, viewer) {
     const incoming = trade.to === viewer;
     const summary = `<span>${incoming ? 'They give' : 'You give'}: ${formatResourceTradeAmounts(trade.give)}; ${incoming ? 'you give' : 'they give'}: ${formatResourceTradeAmounts(trade.receive)}</span>`;
     const buttons = incoming
         ? resourceTradeButton(trade.from, 'accept', 'Accept exchange', trade.id) +
             resourceTradeButton(trade.from, 'decline', 'Decline exchange', trade.id)
         : resourceTradeButton(trade.to, 'cancel', 'Cancel exchange', trade.id,
-            gameState.multiplayer && (gameState.committed[viewer] || Multiplayer.isPendingCommit()));
-    return `<div class="resource-trade-request">${incoming ? '<span class="diplomacy-request-alert" role="status">Exchange request!</span>' : '<span>Exchange pending</span>'}${summary}${incoming && !gameState.multiplayer && !review ? '' : buttons}</div>`;
+            gameState.committed[viewer] || Multiplayer.isPendingCommit());
+    return `<div class="resource-trade-request">${incoming ? '<span class="diplomacy-request-alert" role="status">Exchange request!</span>' : '<span>Exchange pending</span>'}${summary}${buttons}</div>`;
 }
 
 function showResourceTradeProposal(target) {
-    if (gameState.phase !== 'PLANNING' ||
-        (gameState.multiplayer && (gameState.committed[gameState.turnIndex] || Multiplayer.isPendingCommit()))) return;
+    if (gameState.phase !== 'PLANNING' || gameState.committed[gameState.turnIndex] ||
+        Multiplayer.isPendingCommit()) return;
     document.getElementById('resource-trade-target').value = String(target);
     document.getElementById('resource-trade-title').innerText = `Resource exchange with ${PLAYERS[target].name}`;
     document.getElementById('resource-trade-error').innerText = '';
@@ -406,7 +379,7 @@ function renderPlayerDiplomacy(index) {
     panel.innerHTML = '';
     actions.innerHTML = '';
     if (!gameState.activePlayers[index] || gameState.eliminated[index]) return;
-    const opponents = [0, 1, 2, 3].filter(other => other !== index &&
+    const opponents = PLAYERS.map((_, i) => i).filter(other => other !== index &&
         gameState.activePlayers[other] && !gameState.eliminated[other]);
     panel.innerHTML = ['war', 'allied'].map(status => {
         const others = opponents.filter(other => getDiplomacyPair(index, other).status === status);
@@ -415,19 +388,17 @@ function renderPlayerDiplomacy(index) {
         return `<span class="diplomacy-group" role="group" aria-label="${label}">${diplomacyIcon(status)}${others.map(diplomacyBall).join('')}</span>`;
     }).filter(Boolean).join('<span class="diplomacy-separator" aria-hidden="true">|</span>');
     const me = gameState.turnIndex;
-    const planning = gameState.multiplayer ? ['PLANNING', 'COMMITTED'].includes(gameState.phase) :
-        gameState.phase === 'PLANNING';
+    const planning = ['PLANNING', 'COMMITTED'].includes(gameState.phase);
     if (!planning || !opponents.includes(me)) return;
     const pair = getDiplomacyPair(me, index);
     const trade = getPendingResourceTrades().find(entry =>
         (entry.from === me && entry.to === index) || (entry.from === index && entry.to === me));
     const tradeButton = resourceTradeButton(index, 'propose', '<span aria-hidden="true">⇄</span>',
-        null, Boolean(trade) || (gameState.multiplayer &&
-            (gameState.committed[me] || Multiplayer.isPendingCommit())),
+        null, Boolean(trade) || gameState.committed[me] || Multiplayer.isPendingCommit(),
         `Exchange resources with ${PLAYERS[index].name}`);
     if (pair.requestedBy !== null) {
         actions.innerHTML = tradeButton + `<span class="diplomacy-pending" title="Alliance request pending" aria-label="Alliance request pending">${diplomacyIcon('allied')}…</span>`;
-        if (gameState.multiplayer && pair.requestedBy === index) {
+        if (pair.requestedBy === index) {
             card.classList.add('diplomacy-incoming');
             actions.innerHTML += `<span class="diplomacy-request-alert" role="status">Alliance request!</span>` +
                 allianceReplyButtons(index);
@@ -436,7 +407,7 @@ function renderPlayerDiplomacy(index) {
         const allied = pair.status === 'allied';
         const roundLocked = pair.changedRound === gameState.round;
         const locked = roundLocked ||
-            (gameState.multiplayer && (gameState.committed[me] || Multiplayer.isPendingCommit()));
+            gameState.committed[me] || Multiplayer.isPendingCommit();
         const reason = roundLocked ? 'Relationship locked until next round' :
             locked ? 'Unlock your plan before initiating diplomacy' :
                 '';
@@ -448,35 +419,6 @@ function renderPlayerDiplomacy(index) {
     }
     if (trade) {
         actions.innerHTML += renderResourceTrade(trade, me);
-        if (gameState.multiplayer && trade.to === me) card.classList.add('diplomacy-incoming');
+        if (trade.to === me) card.classList.add('diplomacy-incoming');
     }
-}
-
-function beginAllianceReview() {
-    document.getElementById('alliance-review-modal').classList.add('hidden');
-    const pending = getPendingAllianceRequests();
-    const trades = getPendingResourceTrades();
-    if (!pending.length && !trades.length) {
-        gameState.diplomacyReviewer = null;
-        resolveAllMoves();
-        return;
-    }
-    const pair = pending[0];
-    const recipient = pair ? pair.players.find(index => index !== pair.requestedBy) : trades[0].to;
-    gameState.diplomacyReviewer = recipient;
-    gameState.turnIndex = recipient;
-    showPrivacyOverlay();
-    privacyDesc.innerText = 'Planning is complete. Privately review your alliance and exchange requests before moves resolve.';
-}
-
-function renderAllianceReview() {
-    document.getElementById('alliance-review-title').innerText = `${PLAYERS[gameState.turnIndex].name}: alliance and exchange requests`;
-    document.getElementById('alliance-review-error').innerText = '';
-    document.getElementById('alliance-review-requests').innerHTML =
-        getPendingAllianceRequests(gameState.turnIndex).map(pair =>
-            `<div class="alliance-review-row">${diplomacyIcon('allied')}${diplomacyBall(pair.requestedBy)}${allianceReplyButtons(pair.requestedBy)}</div>`
-        ).join('') + getPendingResourceTrades(gameState.turnIndex).map(trade =>
-            `<div class="alliance-review-row">${diplomacyBall(trade.from)}${renderResourceTrade(trade, gameState.turnIndex, true)}</div>`
-        ).join('');
-    document.getElementById('alliance-review-modal').classList.remove('hidden');
 }

@@ -1,9 +1,9 @@
         function renderCustomSetupPlayers() {
             customPlayerListEl.innerHTML = [...PLAYERS, REBEL_PLAYER]
-                .map((player, index) => (index === 4 || gameState.activePlayers[index]) ? `
+                .map((player, index) => (index === PLAYERS.length || gameState.activePlayers[index]) ? `
                     <button class="custom-player-option${gameState.customSetupPlayer === index ? ' selected' : ''}"
                         data-player-index="${index}" style="--player-color:${player.color}">
-                        ${player.name}${index < 4 ? ` (P${player.id})` : ''}
+                        ${player.name}${index < PLAYERS.length ? ` (P${player.id})` : ''}
                     </button>` : '')
                 .join('');
             customPlayerListEl.querySelectorAll('.custom-player-option').forEach(button => {
@@ -90,9 +90,4 @@
             listElement.querySelectorAll('.saved-setup-delete').forEach(button => {
                 button.addEventListener('click', () => deleteSavedSetup(Number(button.dataset.setupIndex)));
             });
-        }
-
-        function renderAllSavedSetups() {
-            renderSavedSetups(savedSetupListEl, true);
-            renderSavedSetups(customSavedSetupListEl, true);
         }

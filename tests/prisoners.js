@@ -61,7 +61,7 @@ const api = vm.runInContext(`({
     processSallyBattle, getUnitDisplayClass, prisonerChain, isValidSallyOutPlan, updateObjectiveScores,
     showPieceTooltip, resolvePrisonerPlans, validatePrisonerPlans, resolveAllMoves, getAllPlannedMoves,
     handleSquareAction, handleSquareClick, animatePlannedMovements, refreshResourceTotals,
-    queueHeldGroupPlan, detachHeldGroup, getPendingHeldIndices
+    queueHeldGroupPlan, detachHeldGroup, getPendingHeldIndices, isPrisoner, getCombatContents
 })`, context);
 const state = api.state;
 const unit = (player, type, id) => api.createUnit(player, type, id, id, 3, 3);
@@ -69,6 +69,10 @@ const captive = (origin = 2, owner = 1, type = 'p', id = 'captive') =>
     ({ ...unit(owner, type, id), originalPlayer: origin, prisonerOf: owner });
 const piece = (player, contents, id = `piece-${player}`) =>
     ({ id, pieceId: id, player, type: contents[0].type, pieceType: contents[0].type, contents });
+const rebelCaptive = captive(16, 0);
+assert(api.isPrisoner(rebelCaptive), 'Rebel-held units remain prisoners with player ID zero');
+assert.equal(api.getCombatContents(piece(0, [rebelCaptive])).length, 0,
+    'Rebel-held prisoners cannot fight');
 function reset() {
     state.reset();
     state.boardSize = 16;
@@ -502,7 +506,8 @@ async function run() {
     assert(state.pendingCapture, 'Guest UI must await the host rather than mutate the board');
 
     reset();
-    context.Multiplayer = { broadcastResolutionStart() {}, beginNextRound() {}, advanceInterceptRound() {} };
+    context.Multiplayer = { broadcastResolutionStart() {}, beginNextRound() {}, advanceInterceptRound() {},
+        isPendingCommit() { return false; } };
     state.multiplayer = true;
     state.board[8][8] = piece(2, [unit(2, 'n', 'fog-mover')]);
     const fogMove = {

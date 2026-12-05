@@ -487,7 +487,7 @@ async function run() {
         reset();
         state.phase = 'RESOLVING';
         const attacker = piece(1, ['n']);
-        const rebel = piece(5, ['p']);
+        const rebel = piece(0, ['p']);
         let roll = 0;
         randomMath.random = () => roll++ === 0 ? 0 : roll === 2 ? 0.99 : rebelCasualtyRoll;
         await drive(api.processCollisionGroup({
@@ -508,8 +508,8 @@ async function run() {
         if (allied) ally(1, 2);
         const attacker = piece(1, ['n']);
         const helper = piece(2, ['n']);
-        const rebelCastle = piece(5, ['r', 'p']);
-        const captive = { ...api.createUnit(5, 'q', 'rebel-held-prisoner'), originalPlayer: 3, prisonerOf: 5 };
+        const rebelCastle = piece(0, ['r', 'p']);
+        const captive = { ...api.createUnit(0, 'q', 'rebel-held-prisoner'), originalPlayer: 3, prisonerOf: 0 };
         rebelCastle.contents.push(captive);
         let first = true;
         randomMath.random = () => first ? (first = false, 0) : 0.99;
@@ -536,7 +536,7 @@ async function run() {
         if (allied) ally(1, 2);
         const attacker = piece(1, ['n']);
         const helper = piece(2, ['n']);
-        const rebelCastle = piece(5, ['r', 'p', 'p']);
+        const rebelCastle = piece(0, ['r', 'p', 'p']);
         state.board[4][3] = attacker;
         if (allied) state.board[3][3] = helper;
         state.board[4][4] = rebelCastle;
@@ -550,7 +550,7 @@ async function run() {
                 { ...candidate(rebelCastle, [4, 4]), contents: rebelCastle.contents.slice(1), isSallyDefender: true }
             ]
         }));
-        const defenders = api.getPieceAt(4, 4, 5).contents;
+        const defenders = api.getPieceAt(4, 4, 0).contents;
         assert.equal(defenders.filter(unit => unit.type === 'p').length, 1,
             'A surviving rebel defender remains in its Tower after a sally');
         const winners = [api.getPieceAt(4, 3, 1), api.getPieceAt(3, 3, 2)].filter(Boolean);
@@ -597,18 +597,6 @@ async function run() {
     assert(api.decideAlliedSpoils(2, pending.id, 'war', 1));
     assert((await dispute).war);
     assert(!api.arePlayersAllied(1, 2), 'Spoils disagreement can override the diplomacy round lock');
-
-    reset();
-    ally(1, 2);
-    state.phase = 'RESOLVING';
-    const hotseatVote = api.chooseAlliedSpoils([1, 2], 'prisoners');
-    assert.match(getElement('allied-spoils-status').innerText, /Pass device to Red/);
-    getElement('allied-spoils-options').children[0].handlers.click();
-    getElement('allied-spoils-options').children.find(button => button.innerText === 'Choose Blue').handlers.click();
-    assert.match(getElement('allied-spoils-status').innerText, /Pass device to Blue/);
-    getElement('allied-spoils-options').children[0].handlers.click();
-    getElement('allied-spoils-options').children.find(button => button.innerText === 'Choose Blue').handlers.click();
-    assert.equal((await hotseatVote).owner, 2, 'Hotseat prompts each ally separately and accepts unanimity');
 
     for (const joinThisRound of [false, true]) {
         reset();

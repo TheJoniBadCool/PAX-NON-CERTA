@@ -82,8 +82,10 @@ reset(3);
 assert.deepEqual(copy(api.getMercenaryCost(api.companies[0])), { gold: 6, metal: 1, food: 2 });
 assert.deepEqual(copy(api.getMercenaryCost(api.companies[1], 3)), { gold: 9, metal: 1, food: 2, horse: 2 });
 state.multiplayer = false;
-assert(api.startMercenaryPurchase(1, 'A', now), 'Hotseat never starts an auction');
+assert(api.startMercenaryPurchase(1, 'A', now), 'Mercenary purchases require an active multiplayer match');
 state.multiplayer = true;
+assert.equal(api.startMercenaryPurchase(1, 'A', now), null,
+    'Multiplayer purchases start a timed auction');
 state.committed[0] = true;
 assert(api.startMercenaryPurchase(1, 'A', now));
 state.committed[0] = false;

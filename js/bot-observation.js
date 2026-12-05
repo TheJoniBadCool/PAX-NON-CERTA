@@ -12,7 +12,7 @@ function getBotObservation(player) {
         'id', 'player', 'type', 'name', 'experience', 'armour', 'castleId',
         'castleLetter', 'castleLabel', 'castleUpgradeLevel', 'gate', 'originalPlayer',
         'prisonerOf', 'prisonerSinceRound', 'mercenaryCompany', 'mercenaryExpiresRound',
-        'routedStacks', 'routedUntilRound'
+        'routedStacks', 'routedUntilRound', 'invisibleUntilRound'
     ];
     const visibleUnit = unit => Object.fromEntries(unitFields
         .filter(field => unit[field] !== undefined)

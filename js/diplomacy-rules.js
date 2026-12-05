@@ -9,18 +9,17 @@ function getPendingAllianceRequests(recipient = null) {
 
 function applyDiplomacyAction(actor, target, action) {
     if (isMercenaryActionBlocked(actor + 1)) return 'Finish the mercenary auction or placement first.';
-    if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < 4) ||
+    if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < PLAYERS.length) ||
         actor === target) return 'Choose another active player.';
     if (![actor, target].every(index => gameState.activePlayers[index] && !gameState.eliminated[index])) {
         return 'Diplomacy is only available between active, non-eliminated players.';
     }
     const replying = action === 'accept' || action === 'decline';
     const planning = ['PLANNING', 'COMMITTED'].includes(gameState.phase);
-    if (gameState.multiplayer ? !planning :
-        (actor !== gameState.turnIndex || gameState.phase !== (replying ? 'ALLIANCE_REVIEW' : 'PLANNING'))) {
+    if (!planning) {
         return 'Diplomacy is not available in this phase.';
     }
-    if (!replying && gameState.multiplayer && gameState.committed[actor]) {
+    if (!replying && gameState.committed[actor]) {
         return 'Unlock your plan before initiating diplomacy.';
     }
     const pair = getDiplomacyPair(actor, target);
@@ -89,18 +88,17 @@ function prepareResourceTrade(from, to, give, receive) {
 
 function applyResourceTradeAction(actor, target, action, terms = null, id = null) {
     if (isMercenaryActionBlocked(actor + 1)) return 'Finish the mercenary auction or placement first.';
-    if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < 4) ||
+    if (![actor, target].every(index => Number.isInteger(index) && index >= 0 && index < PLAYERS.length) ||
         actor === target) return 'Choose another active player.';
     if (![actor, target].every(index => gameState.activePlayers[index] && !gameState.eliminated[index])) {
         return 'Exchanges are only available between active, non-eliminated players.';
     }
     const initiating = action === 'propose' || action === 'cancel';
     const planning = ['PLANNING', 'COMMITTED'].includes(gameState.phase);
-    if (gameState.multiplayer ? !planning :
-        (actor !== gameState.turnIndex || gameState.phase !== (initiating ? 'PLANNING' : 'ALLIANCE_REVIEW'))) {
+    if (!planning) {
         return 'Resource exchanges are not available in this phase.';
     }
-    if (initiating && gameState.multiplayer && gameState.committed[actor]) {
+    if (initiating && gameState.committed[actor]) {
         return 'Unlock your plan before proposing or cancelling an exchange.';
     }
     if (action === 'propose') {

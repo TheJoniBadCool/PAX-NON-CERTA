@@ -148,10 +148,10 @@ vm.runInContext(`
         { id: 'own-tower', player: 1, type: 'r', gate: [0, 1] },
         ...Array.from({ length: 4 }, (_, i) => ({ id: 'guard-' + i, player: 1, type: 'n' }))
     ] };
-    gameState.board[3][4] = [{ id: 'visible-rebel', player: 5, type: 'p',
-        contents: [{ id: 'rebel-pawn', player: 5, type: 'p' }] }];
+    gameState.board[3][4] = [{ id: 'visible-rebel', player: 0, type: 'p',
+        contents: [{ id: 'rebel-pawn', player: 0, type: 'p' }] }];
     gameState.sieges = [{ id: 'defence', towerSquare: [3, 3], towerTimer: 1, attackers: [
-        { player: 5, pieceId: 'visible-rebel', sourceSquare: [3, 4], timer: 0 }
+        { player: 0, pieceId: 'visible-rebel', sourceSquare: [3, 4], timer: 0 }
     ] }];
 `, context);
 const unreinforced = JSON.stringify(observe(1));

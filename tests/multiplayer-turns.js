@@ -39,7 +39,9 @@ function element() {
 }
 
 const elements = new Map();
+const playerColorProperties = new Map();
 const document = {
+    documentElement: { style: { setProperty: (name, value) => playerColorProperties.set(name, value) } },
     getElementById(id) {
         if (!elements.has(id)) elements.set(id, element());
         return elements.get(id);
@@ -137,13 +139,20 @@ let prisonerRequest;
 let spoilsRequest;
 let battleCardRequest;
 let starts = 0;
+let customColorRefreshes = 0;
+let failMatchStart = false;
 let agreementsFinished = 0;
 let now = 100000;
 const ctx = {
     document, PaxRelay,
     Date: { now: () => now },
     BOARD_SIZES: [12, 16],
-    REBEL_PLAYER_ID: 5,
+    REBEL_PLAYER_ID: 0,
+    getStartingPlayerLimit(mode, count) {
+        if (mode === 'custom') return 16;
+        if (mode === 'corner' && count > 4) throw new Error('Corner Position supports at most 4 starting provinces.');
+        return mode === 'corner' ? 4 : Math.floor(16 / count);
+    },
     RESOURCE_TYPES: ['horse', 'food', 'wood', 'metal', 'gold', 'stone'].map(key => ({ key })),
     crypto: { getRandomValues: bytes => bytes.fill(1) },
     window: { addEventListener() {} },
@@ -158,7 +167,7 @@ const ctx = {
         if (timeout) timeout.cleared = true;
     },
     console: { error() {}, warn() {} },
-    PLAYERS: [1, 2, 3, 4].map(id => ({
+    PLAYERS: Array.from({ length: 16 }, (_, index) => index + 1).map(id => ({
         id, name: `Player ${id}`, colorName: `Color ${id}`, color: 'red'
     })),
     gameState: state,
@@ -178,6 +187,7 @@ const ctx = {
         return null;
     },
     startNewGame(players, board, size, seed, map, startingPosition = 'corner') {
+        if (failMatchStart) throw new Error('test initialization failure');
         starts++;
         state.activePlayers = players;
         state.board = board ? JSON.parse(JSON.stringify(board)) :
@@ -232,6 +242,7 @@ const ctx = {
     createRandomMapSeed: () => 'test-seed',
     createStartingBoard: () => ({ board: [], biomes: [] }),
     renderMapPreview() {},
+    renderCustomSetupPlayers() { customColorRefreshes++; },
     renderStartingPositionSelection() {},
     finishStartingPositionSelection() {
         assert(ctx.allStartingProvincesConfirmed(), 'All players must confirm before agreement completes');
@@ -292,7 +303,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
         cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome };
 }`)({
     gameState: state,
-    REBEL_PLAYER_ID: 5,
+    REBEL_PLAYER_ID: 0,
     getPieceContents: piece => piece.contents,
     getUnitType: unit => unit.type
 }));
@@ -319,7 +330,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/mission-rules.js')}
     ${readSource('js/battle-rules.js')}
     function getUnitType(unit) { return unit.type; }
-    return { RESOURCE_PURCHASE_COSTS, getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
+    return { PLAYERS, PLAYER_COLORS, PLAYER_COLOR_NAMES, applyPlayerColors, randomizePlayerColors, choosePlayerColor,
+        RESOURCE_PURCHASE_COSTS, getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
         purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions,
         advanceMercenaryAuction, startMercenaryPurchase, applyMercenaryAuctionAction, placeMercenary,
         getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks,
@@ -334,7 +346,7 @@ async function run() {
         receive(index, body) { privateReceived.push({ index, body }); },
         receiveIntercept(from, to, body) { interceptedMessages.push({ from, to, body }); }
     };
-    const multiplayer = new Function('ctx', `with (ctx) { ${source}\n return Multiplayer; }`)(ctx);
+    let multiplayer = new Function('ctx', `with (ctx) { ${source}\n return Multiplayer; }`)(ctx);
     ctx.Multiplayer = multiplayer;
     document.getElementById('mp-name').value = 'Host';
     document.getElementById('mp-resource-mode').value = '12';
@@ -351,10 +363,91 @@ async function run() {
     document.getElementById('btn-mp-create').handlers.click();
     await Promise.resolve();
 
-    const guest = new FakeConnection('guest-id');
+    let guest = new FakeConnection('guest-id');
     relay.handlers.connection(guest);
     guest.emit('data', { type: 'join', name: 'Guest' });
+    const initialColors = ctx.PLAYERS.map(player => player.color);
+    assert(new Set(initialColors).size === 16 && initialColors.every(color => ctx.PLAYER_COLORS.includes(color)),
+        'A new room assigns all sixteen unique palette colors');
+    let colorPicker = document.getElementById('mp-roster').children.slice(-16)[0].children.at(-1);
+    assert(colorPicker.children.length === 16 &&
+        colorPicker.children[ctx.PLAYER_COLORS.indexOf(initialColors[1])].disabled,
+        'The host sees all colors but cannot choose the guest color');
+    assert(document.getElementById('mp-roster').children.slice(-16)[1].children.length === 2,
+        'The host cannot edit another human color');
+    guest.emit('data', { type: 'color', color: initialColors[0], index: 0 });
+    assert(ctx.PLAYERS[0].color === initialColors[0] && ctx.PLAYERS[1].color === initialColors[1] &&
+        guest.sent.at(-1).type === 'notice',
+        'The host rejects another human color and ignores a forged player index');
+    guest.emit('data', { type: 'color', color: 'gray' });
+    assert(guest.sent.at(-1).type === 'notice' && ctx.PLAYERS[1].color === initialColors[1],
+        'Rebel gray is not a selectable player color');
+    guest.emit('data', { type: 'color', color: initialColors[2] });
+    assert(ctx.PLAYERS[1].color === initialColors[2] &&
+        guest.sent.at(-1).colors[1] === initialColors[2],
+        'Guest color choices are applied by the host and synchronized');
+    colorPicker = document.getElementById('mp-roster').children.slice(-16)[0].children.at(-1);
+    colorPicker.children[ctx.PLAYER_COLORS.indexOf(initialColors[3])].handlers.click();
+    assert(ctx.PLAYERS[0].color === initialColors[3] &&
+        guest.sent.at(-1).colors[0] === initialColors[3],
+        'The host color picker broadcasts its changes');
     const setupMode = document.getElementById('mp-setup-mode');
+    const countSelect = document.getElementById('mp-count');
+    const provinceSelect = document.getElementById('mp-starting-province-count');
+    setupMode.value = 'agreement';
+    setupMode.handlers.change();
+    countSelect.handlers.change({ target: { value: '16' } });
+    assert(countSelect.value === '16', 'A lobby can select all sixteen players');
+    let lobbyRows = document.getElementById('mp-roster').children.slice(-16);
+    lobbyRows[15].children[2].handlers.click();
+    provinceSelect.value = '2';
+    provinceSelect.handlers.change();
+    assert(provinceSelect.value === '1' && countSelect.value === '16',
+        'A limit change must not remove an occupied high-numbered slot');
+    lobbyRows = document.getElementById('mp-roster').children.slice(-16);
+    lobbyRows[15].children[2].handlers.click();
+    provinceSelect.value = '2';
+    provinceSelect.handlers.change();
+    assert(countSelect.value === '8', 'An unoccupied lobby contracts to the new limit');
+    setupMode.value = 'custom';
+    setupMode.handlers.change();
+    countSelect.handlers.change({ target: { value: '16' } });
+    assert(countSelect.value === '16', 'Custom placement permits sixteen players');
+    for (let index = 2; index < 15; index++) {
+        lobbyRows = document.getElementById('mp-roster').children.slice(-16);
+        lobbyRows[index].children[2].handlers.click();
+    }
+    const lastGuest = new FakeConnection('last-guest');
+    relay.handlers.connection(lastGuest);
+    lastGuest.emit('data', { type: 'join', name: 'Last Guest' });
+    const lastSync = lastGuest.sent.find(message => message.type === 'sync');
+    assert(lastSync && lastSync.you === 15 && lastSync.roster.length === 16,
+        'The sixteenth player joins and receives a full roster snapshot');
+    const humanColors = [ctx.PLAYERS[0].color, ctx.PLAYERS[1].color, ctx.PLAYERS[15].color];
+    const displacedBotColor = ctx.PLAYERS[2].color;
+    guest.emit('data', { type: 'color', color: displacedBotColor });
+    assert(ctx.PLAYERS[1].color === displacedBotColor && ctx.PLAYERS[2].color !== displacedBotColor &&
+        ctx.PLAYERS[0].color === humanColors[0] && ctx.PLAYERS[15].color === humanColors[2] &&
+        new Set(ctx.PLAYERS.map(player => player.color)).size === 16 &&
+        lastGuest.sent.at(-1).colors[1] === displacedBotColor,
+        'Taking a bot color in a full lobby reassigns bots and synchronizes every human');
+    lastGuest.close();
+    for (let index = 2; index < 15; index++) {
+        lobbyRows = document.getElementById('mp-roster').children.slice(-16);
+        lobbyRows[index].children[2].handlers.click();
+    }
+    countSelect.handlers.change({ target: { value: '2' } });
+    provinceSelect.value = '1';
+    setupMode.value = 'agreement';
+    setupMode.handlers.change();
+    ctx.PLAYERS.splice(4);
+    multiplayer = new Function('ctx', `with (ctx) { ${source}\n return Multiplayer; }`)(ctx);
+    ctx.Multiplayer = multiplayer;
+    document.getElementById('btn-mp-create').handlers.click();
+    await Promise.resolve();
+    guest = new FakeConnection('guest-id');
+    relay.handlers.connection(guest);
+    guest.emit('data', { type: 'join', name: 'Guest' });
     document.getElementById('mp-victory-points').value = '0';
     document.getElementById('btn-mp-start').handlers.click();
     assert(starts === 0 && !state.multiplayer, 'Invalid victory threshold prevents starting');
@@ -370,6 +463,9 @@ async function run() {
     document.getElementById('btn-mp-start').handlers.click();
     assert(multiplayer.isEditingSetup() && starts === 0 && !state.multiplayer,
         'Starting without custom placement must open the editor, not start a match');
+    guest.emit('data', { type: 'color', color: ctx.PLAYERS[2].color });
+    assert(customColorRefreshes === 1 && multiplayer.isEditingSetup(),
+        'Guest color changes refresh host setup controls without leaving the editor');
     multiplayer.confirmSetup();
     assert(!multiplayer.isEditingSetup(), 'Empty sandbox placements are allowed');
     document.getElementById('btn-mp-setup').handlers.click();
@@ -470,8 +566,20 @@ async function run() {
     guest.open = true;
     relay.handlers.connection(guest);
     guest.emit('data', { type: 'join', name: 'Guest' });
+    failMatchStart = true;
+    document.getElementById('btn-mp-start').handlers.click();
+    assert(starts === 0 && !state.multiplayer &&
+        document.getElementById('mp-status').innerText.includes('test initialization failure') &&
+        !document.getElementById('mp-modal').classList.contains('hidden'),
+        'A failed initialization must report the error and leave the host able to retry');
+    failMatchStart = false;
     document.getElementById('btn-mp-start').handlers.click();
     assert(state.multiplayer && state.round === 1, 'Host should start a multiplayer game');
+    const startedColors = ctx.PLAYERS.map(player => player.color);
+    guest.emit('data', { type: 'color', color: startedColors[2] });
+    assert(ctx.PLAYERS.every((player, index) => player.color === startedColors[index]) &&
+        guest.sent.at(-1).type === 'notice',
+        'Colors are locked once the match starts');
     assert(multiplayer.getPrivateChatState().roster[0].userId === 'host-id' &&
         multiplayer.getPrivateChatState().roster[1].userId === 'guest-id',
         'The roster exposes authenticated identities for private delivery');
@@ -1438,8 +1546,8 @@ async function run() {
     state.pendingCapture = null;
     ctx.getBotObservation = captureObservation;
     state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
-    state.board[0][3] = { id: 'bot-target', player: 5, type: 'r',
-        contents: [{ id: 'bot-target-tower', player: 5, type: 'r', gate: [0, -1] }] };
+    state.board[0][3] = { id: 'bot-target', player: 0, type: 'r',
+        contents: [{ id: 'bot-target-tower', player: 0, type: 'r', gate: [0, -1] }] };
     state.planningTimeSeconds = 5;
     state.plans = [[], [], [], []];
     state.committed = [false, false, false, false];
@@ -1562,8 +1670,8 @@ async function run() {
         { id: 'bot-king', player: 2, type: 'k',
             resourceStockpile: { gold: 20, food: 20, metal: 20, wood: 20, stone: 20, horse: 20 } }
     ];
-    state.board[0][3] = { id: 'bot-target', player: 5, type: 'r',
-        contents: [{ id: 'bot-target-tower', player: 5, type: 'r', gate: [0, -1] }] };
+    state.board[0][3] = { id: 'bot-target', player: 0, type: 'r',
+        contents: [{ id: 'bot-target-tower', player: 0, type: 'r', gate: [0, -1] }] };
     ctx.refreshResourceTotals();
     state.planningTimeSeconds = 10;
     ctx.PlanningTimer.start();
@@ -1983,11 +2091,23 @@ async function run() {
     document.getElementById('mp-code').value = 'ABCDE';
     document.getElementById('btn-mp-join').handlers.click();
     await Promise.resolve();
+    relay.connection.emit('data', { ...sync, started: false, game: null });
+    const guestColorPicker = document.getElementById('mp-roster').children.slice(-4)[1].children.at(-1);
+    assert(guestColorPicker.children.length === 16 &&
+        document.getElementById('mp-roster').children.slice(-4)[0].children.length === 2,
+        'Clients receive a picker only for their own lobby row');
+    guestColorPicker.children[ctx.PLAYER_COLORS.indexOf(sync.colors[2])].handlers.click();
+    assert(relay.connection.sent.at(-1).type === 'color' &&
+        relay.connection.sent.at(-1).color === sync.colors[2],
+        'The client picker sends its choice to the host');
     state.fogSight = 'small';
     state.horde[1] = false;
     state.victoryPoints = 1;
     state.defeatPoints = -1;
     relay.connection.emit('data', sync);
+    assert(ctx.PLAYERS.every((player, index) => player.color === sync.colors[index] &&
+        playerColorProperties.get(`--p${player.id}-color`) === sync.colors[index]),
+        'Client snapshots restore both player colors and rendered CSS colors');
     assert(state.victoryPoints === 31 && state.defeatPoints === -13,
         'Guests restore the host thresholds from the snapshot');
     assert(state.fogSight === 'large', 'A guest must restore the host-selected fog sight from a snapshot');

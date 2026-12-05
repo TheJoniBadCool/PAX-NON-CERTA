@@ -65,8 +65,8 @@ function getMissionLivingUnits(boardUnits = getMissionBoardUnits()) {
 }
 
 function initializeMissions() {
-    gameState.missionPoints = [0, 0, 0, 0];
-    gameState.missionBatches = [null, null, null, null];
+    gameState.missionPoints = Array(PLAYERS.length).fill(0);
+    gameState.missionBatches = Array(PLAYERS.length).fill(null);
     issueMissionBatches(1);
 }
 
@@ -452,7 +452,7 @@ function recordMissionSiegeCancel(move, siege) {
 }
 
 function recordMissionCapture(captor, unit) {
-    const originalPlayer = unit.originalPlayer || unit.player;
+    const originalPlayer = unit.originalPlayer ?? unit.player;
     forEachActiveMission((mission, index) => {
         if (mission.kind === 'avoid-capture' && originalPlayer === index + 1 &&
             mission.targetUnit.id === unit.id && captor !== index + 1) mission.status = 'failed';

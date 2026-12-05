@@ -249,7 +249,7 @@ for (const size of [12, 16]) {
     }
     assert.equal(positions.size, 8, 'Every eligible square has an equal-sized selection interval');
     const board = Array.from({ length: 12 }, () => Array(12).fill(null));
-    board[0][1] = { player: 5, type: 'r' };
+    board[0][1] = { player: 0, type: 'r' };
     const next = api.positionProvinceResources(resources(), biomes, () => 0, board)[0];
     assert.deepEqual([next.row, next.column], [0, 2],
         'Generated resource sites avoid rebel castles');
@@ -494,7 +494,7 @@ function castle(player, id) {
 }
 const rebelBoard = Array.from({ length: 16 }, () => Array(16).fill(null));
 for (let province = 0; province < 16; province++) {
-    rebelBoard[Math.floor(province / 4) * 4][(province % 4) * 4] = castle(5, `r-${province}`);
+    rebelBoard[Math.floor(province / 4) * 4][(province % 4) * 4] = castle(0, `r-${province}`);
 }
 for (const province of [0, 3, 12, 15]) {
     rebelBoard[Math.floor(province / 4) * 4][(province % 4) * 4] = castle(1, `p-${province}`);
@@ -528,14 +528,14 @@ for (let seed = 0; seed < 100; seed++) {
 assert(sawEmpty, 'Allow-empty mode preserves randomly empty quadrants');
 assert(sawUneven, 'Require-all mode does not force equal resource counts');
 const sparseBoard = Array.from({ length: 16 }, () => Array(16).fill(null));
-sparseBoard[0][0] = castle(5, 'one');
+sparseBoard[0][0] = castle(0, 'one');
 const sparse = api.generateProvinceResources(sparseBoard, '12', api.createSeededRandom('sparse'), 'allow-empty');
 assertBalanced(sparse, false);
 assert.equal(sparse[0].productionChance, 25, 'A lone resource gets 25%');
 for (let count = 0; count <= 16; count++) {
     const board = Array.from({ length: 16 }, () => Array(16).fill(null));
     for (let province = 0; province < count; province++) {
-        board[Math.floor(province / 4) * 4][(province % 4) * 4] = castle(5, `tier-${province}`);
+        board[Math.floor(province / 4) * 4][(province % 4) * 4] = castle(0, `tier-${province}`);
     }
     const resources = api.generateProvinceResources(board, '12', api.createSeededRandom(`tier-${count}`), 'tiered');
     assert.equal(resources.filter(Boolean).length, count);
@@ -562,7 +562,7 @@ assert.throws(() => api.generateProvinceResources(rebelBoard, '8', api.createSee
 state.reset();
 state.boardSize = 16;
 state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
-for (let index = 0; index < 3; index++) state.board[0][index * 4] = castle(5, `rebel-${index}`);
+for (let index = 0; index < 3; index++) state.board[0][index * 4] = castle(0, `rebel-${index}`);
 assert.equal(api.generateProvinceResources(state.board, '8', api.createSeededRandom('custom'))
     .filter(Boolean).length, 0, 'Sparse custom maps never generate a negative count');
 assert.equal(api.generateProvinceResources(state.board, '12', api.createSeededRandom('custom'))
@@ -634,7 +634,7 @@ state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
 state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
 state.board[0][0] = castle(1, 'red');
 state.board[0][4] = castle(2, 'blue');
-state.board[0][8] = castle(5, 'rebel');
+state.board[0][8] = castle(0, 'rebel');
 state.board[0][12] = castle(1, 'red-contested');
 state.board[1][13] = castle(2, 'blue-contested');
 state.board[4][0] = castle(3, 'eliminated');
@@ -676,16 +676,15 @@ assert.equal(state.provinceResources[0].productionChance, 50, 'Production does n
 assert.equal(api.resolveResourceProduction(8), false, 'Older rounds must not produce twice');
 
 state.showResourcesToOthers = false;
-for (const multiplayer of [false, true]) {
-    state.multiplayer = multiplayer;
-    for (const phase of ['PLANNING', 'TRANSITION', 'ALLIANCE_REVIEW', 'RESOLVING', 'COMMITTED', 'GAME_OVER']) {
+state.multiplayer = true;
+for (const phase of ['PLANNING', 'RESOLVING', 'COMMITTED', 'GAME_OVER']) {
         state.phase = phase;
         for (const viewer of [0, 1]) {
             state.turnIndex = viewer;
             api.updatePlayerCards();
             for (let index = 0; index < 4; index++) {
                 const row = elements.get(`resources-p${index + 1}`);
-                const visible = index === viewer && (multiplayer || phase === 'PLANNING');
+                const visible = index === viewer && state.activePlayers[index];
                 assert.equal(row.classList.contains('hidden'), !visible);
                 assert.equal(row.html.includes('resource-stock'), visible);
                 if (!visible) assert.equal(row.html, '', 'Hidden stockpile values must be removed from the DOM');
@@ -702,22 +701,19 @@ for (const multiplayer of [false, true]) {
                 }
             }
         }
-    }
 }
-for (const multiplayer of [false, true]) {
-    state.multiplayer = multiplayer;
+{
     for (const round of [3, 4, 5, 8]) {
         state.round = round;
-        for (const phase of ['PLANNING', 'TRANSITION', 'RESOLVING', 'COMMITTED', 'GAME_OVER']) {
+        for (const phase of ['PLANNING', 'RESOLVING', 'COMMITTED', 'GAME_OVER']) {
             state.phase = phase;
             for (const viewer of [0, 1, 2, 3]) {
                 state.turnIndex = viewer;
                 for (const committed of [false, true]) {
                     state.committed[viewer] = committed;
                     api.updatePlayerCards();
-                    const canOpenShop = state.activePlayers[viewer] &&
-                        !state.eliminated[viewer] &&
-                        (phase === 'PLANNING' || (multiplayer && phase === 'COMMITTED'));
+                    const canOpenShop = state.activePlayers[viewer] && !state.eliminated[viewer] &&
+                        ['PLANNING', 'COMMITTED'].includes(phase);
                     for (let index = 0; index < 4; index++) {
                         const options = elements.get(`resource-purchase-options-p${index + 1}`);
                         const enabled = (options.html.match(/<button\b[^>]*data-purchase="[^"]+"[^>]*>/g) || [])
@@ -768,12 +764,15 @@ for (const [action, stock] of [
     }
 }
 shopCapital.contents[0].resourceStockpile = { food: 2, wood: 1, gold: 1 };
+state.board[0][0] = null;
 state.board[0][4] = null;
 api.refreshResourceTotals();
 api.updatePlayerCards();
 assert(!shop.classList.contains('shopping-available'),
     'Affordable recruitment does not highlight without an eligible Castle');
+state.board[0][0] = shopCapital;
 state.board[0][4] = shopNeighbour;
+api.refreshResourceTotals();
 api.updatePlayerCards();
 assert(shop.classList.contains('shopping-available'), 'An eligible Castle enables recruitment');
 shopCapital.contents[0].resourceStockpile = { gold: 1, horse: 1, metal: 1, food: 1, wood: 1 };
@@ -887,7 +886,7 @@ for (const size of [12, 16]) {
     for (const ownership of ['empty', 'rebel', 'contested', 'eliminated', 'inactive']) {
         setupRaid();
         if (ownership === 'empty') state.board[1][1] = null;
-        if (ownership === 'rebel') state.board[1][1] = castle(5, 'rebel-owner');
+        if (ownership === 'rebel') state.board[1][1] = castle(0, 'rebel-owner');
         if (ownership === 'contested') state.board[1][0] = castle(3, 'other-owner');
         if (ownership === 'eliminated') state.eliminated[0] = true;
         if (ownership === 'inactive') state.activePlayers[0] = false;

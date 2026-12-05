@@ -49,7 +49,8 @@ const api = vm.runInContext(`const gameState = new GameState();
        purchaseResourceAction, useLuckyCard, useBattleLuckyCard, canUseLuckyCards, isPlayerImmobilized,
        canMoveWholePiece, canMoveHeldUnit, getValidMovesForPiece, queueHeldGroupPlan,
        getForceMarchTargets, markForceMarchPlan,
-       getRebelPawnTargets, getPrisonerReleaseTargets, getRallyHomeTargets, getHarassTargets, getProvinceOwners,
+       getRebelPawnTargets, getPrisonerReleaseTargets, getRallyHomeTargets, getHarassTargets, getBishopStackTargets,
+       getProvinceOwners, getVisiblePieces, isConcealedPiece, getFogVisibility,
        getReadySiegeAssault, isValidSallyOutPlan, registerSiegeStarts, getBiome,
        getBattleCandidateData, getBattleLuckyCardOptions, getAllPlannedMoves,
        processRetreatsAtRoundStart, renderLuckyCards, renderBattleLuckyCards, getLuckyCardTypes,
@@ -101,7 +102,6 @@ state.multiplayer = true;
 state.committed[0] = true;
 assert(api.useLuckyCard(1, taxes.id, 'gold'), 'Committed players must unlock');
 state.committed[0] = false;
-state.multiplayer = false;
 assert.equal(api.useLuckyCard(1, taxes.id, 'gold'), null);
 assert.match(actions.at(-1), /used General Taxes/);
 assert.equal(state.resources[0].gold, 6 + 17 + 23 + 29 + 31);
@@ -162,6 +162,7 @@ assert.equal(state.plans[1].length, 2, 'Queued movement, splits, and attacks are
 assert(state.plans[1][0].prisonerAction);
 assert(state.plans[1][1].siegeCancel);
 state.turnIndex = 1;
+state.committed[1] = false;
 assert(api.canUseLuckyCards(2), 'Immobilized players can still play cards');
 assert(!api.canMoveWholePiece(mover));
 assert(!api.canMoveHeldUnit(mover.contents[0]));
@@ -243,6 +244,95 @@ api.renderLuckyCards(1, false);
 assert.equal(panel.open, false, 'Privacy handoffs close the hand');
 assert.equal(panel.querySelector('.lucky-card-options').innerHTML, '', 'Hidden hands clear card markup');
 
+assert(api.getLuckyCardTypes().includes('watchtower'), 'Watchtower is included in the random card pool');
+state.fogSight = 'small';
+state.watchtowers = [];
+state.luckyCards[0].push({ id: 'watchtower-test', type: 'watchtower' });
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML,
+    /data-lucky-place="watchtower-test">Choose a square on the board/);
+const ownerVisibilityBefore = api.getFogVisibility(1);
+const enemyVisibilityBefore = api.getFogVisibility(2);
+let watchtowerSquare = null;
+for (let r = 2; r < state.boardSize - 3 && !watchtowerSquare; r++) {
+    for (let c = 2; c < state.boardSize - 2; c++) {
+        if (!ownerVisibilityBefore[r][c] && !enemyVisibilityBefore[r][c] &&
+            !ownerVisibilityBefore[r + 3][c]) {
+            watchtowerSquare = [r, c];
+            break;
+        }
+    }
+}
+assert(watchtowerSquare, 'Test map has a hidden square suitable for Watchtower vision');
+assert(api.useLuckyCard(1, 'watchtower-test', 'invalid'), 'Malformed Watchtower locations are rejected');
+assert(state.luckyCards[0].some(card => card.id === 'watchtower-test'),
+    'An invalid Watchtower location does not consume the card');
+const watchtowerRound = state.round;
+assert.equal(api.useLuckyCard(1, 'watchtower-test', watchtowerSquare.join(':')), null);
+for (let r = Math.max(0, watchtowerSquare[0] - 2);
+    r <= Math.min(state.boardSize - 1, watchtowerSquare[0] + 2); r++) {
+    for (let c = Math.max(0, watchtowerSquare[1] - 2);
+        c <= Math.min(state.boardSize - 1, watchtowerSquare[1] + 2); c++) {
+        assert(api.getFogVisibility(1)[r][c], 'Watchtower reveals its 5x5 square-radius area');
+    }
+}
+assert(!api.getFogVisibility(1)[watchtowerSquare[0] + 3][watchtowerSquare[1]],
+    'Squares beyond the 2-square radius remain fogged');
+assert(!api.getFogVisibility(2)[watchtowerSquare[0]][watchtowerSquare[1]],
+    'Watchtower vision is private to its owner');
+assert(api.getFogVisibility(3)[watchtowerSquare[0]][watchtowerSquare[1]],
+    'Allied players share Watchtower vision');
+state.round = watchtowerRound + 11;
+assert(api.getFogVisibility(1)[watchtowerSquare[0]][watchtowerSquare[1]],
+    'Watchtower lasts through its twelfth round');
+state.round = watchtowerRound + 12;
+assert.equal(api.getFogVisibility(1)[watchtowerSquare[0]][watchtowerSquare[1]],
+    ownerVisibilityBefore[watchtowerSquare[0]][watchtowerSquare[1]],
+    'Watchtower vision expires after twelve rounds');
+state.round = watchtowerRound;
+state.watchtowers = [];
+
+const veiledBishop = api.createUnit(1, 'b', 'veiled-bishop');
+const bishopCompanion = api.createUnit(1, 'p', 'bishop-companion');
+const bishopStack = {
+    id: 'bishop-stack', player: 1, type: 'b', contents: [veiledBishop, bishopCompanion]
+};
+state.board[1][1] = bishopStack;
+state.luckyCards[0].push({ id: 'veil-test', type: 'bishop-invisibility' });
+assert.equal(api.getBishopStackTargets(1).length, 1, 'Only non-prisoner Bishops in own board stacks qualify');
+assert(api.useLuckyCard(1, 'veil-test', 'invalid-bishop'), 'Invalid Bishop targets are rejected');
+assert(state.luckyCards[0].some(card => card.id === 'veil-test'), 'Invalid use retains the card');
+api.renderLuckyCards(1, true);
+assert.match(panel.querySelector('.lucky-card-options').innerHTML,
+    /data-lucky-use="veil-test" data-lucky-target="veiled-bishop"/);
+const veilRound = state.round;
+assert.equal(api.useLuckyCard(1, 'veil-test', veiledBishop.id), null);
+const veiledBishopUnit = bishopStack.contents.find(unit => unit.id === veiledBishop.id);
+assert.equal(veiledBishopUnit.invisibleUntilRound, veilRound + 5,
+    'Bishop invisibility covers the current round and next five rounds');
+assert.match(actions.at(-1), /used Bishop's Veil/);
+assert.doesNotMatch(actions.at(-1), /test/, 'The public log does not reveal the invisible stack location');
+const allSquaresVisible = Array.from({ length: 12 }, () => Array(12).fill(true));
+assert(api.isConcealedPiece(bishopStack, 1, 1, 2, allSquaresVisible),
+    'Invisibility conceals a stack even in otherwise visible squares');
+assert(!api.getVisiblePieces(1, 1, 2, allSquaresVisible).some(piece => piece.id === bishopStack.id));
+assert(api.getVisiblePieces(1, 1, 1, allSquaresVisible).some(piece => piece.id === bishopStack.id),
+    'The owner can still see the invisible stack');
+const visibleRemnant = api.createUnit(1, 'p', 'visible-remnant');
+bishopStack.contents = [visibleRemnant];
+const bishopOnlyStack = { id: 'bishop-only-stack', player: 1, type: 'b', contents: [veiledBishopUnit] };
+state.board[2][2] = bishopOnlyStack;
+assert(!api.isConcealedPiece(bishopStack, 1, 1, 2, allSquaresVisible),
+    'The separated stack is visible once the Bishop leaves');
+assert(api.isConcealedPiece(bishopOnlyStack, 2, 2, 2, allSquaresVisible),
+    'The concealment follows the Bishop into its new stack');
+state.round = veilRound + 5;
+assert(api.isConcealedPiece(bishopOnlyStack, 2, 2, 2, allSquaresVisible),
+    'The Bishop remains invisible on the sixth round');
+state.round = veilRound + 6;
+assert(!api.isConcealedPiece(bishopOnlyStack, 2, 2, 2, allSquaresVisible),
+    'The Bishop becomes visible after six rounds');
+
 state.provinceFood = Array(16).fill(null);
 state.provinceFoodOwners = Array(16).fill(null);
 piece(2, 'r', 0, 8);
@@ -313,10 +403,8 @@ state.round = 13;
 state.luckyCards[0].push({ id: 'force-odd', type: 'force-march' });
 assert.match(api.useLuckyCard(1, 'force-odd', marcher.id), /even-numbered round/);
 assert(state.luckyCards[0].some(card => card.id === 'force-odd'), 'An invalid use does not consume the card');
-assert(!api.getLuckyCardTypes().includes('intercept'), 'Hotseat never draws interception');
-state.multiplayer = true;
 state.activePlayers = [true, true, false, false];
-assert(!api.getLuckyCardTypes().includes('intercept'), 'Two-player games never draw interception');
+assert(!api.getLuckyCardTypes().includes('intercept'), 'Two-player games do not draw Intercept Messenger');
 state.activePlayers = [true, true, true, false];
 assert(api.getLuckyCardTypes().includes('intercept'));
 assert(api.getLuckyCardTypes().includes('ambush-ward'));
@@ -434,7 +522,7 @@ math.random = () => (api.getLuckyCardTypes().indexOf('free-upgrade') + 0.001) /
     api.getLuckyCardTypes().length;
 assert(api.purchaseResourceAction(1, 'lucky'));
 const freeCard = state.luckyCards[0][0];
-assert.equal(freeCard.type, 'free-upgrade', 'The card can be drawn in hotseat');
+assert.equal(freeCard.type, 'free-upgrade', 'The card can be drawn in an online game');
 api.renderLuckyCards(1, true);
 const upgradeHtml = panel.querySelector('.lucky-card-options').innerHTML;
 assert.match(upgradeHtml, /Free Upgrade/);
@@ -818,7 +906,7 @@ state.luckyCards[0] = [
     { id: 'missions-test', type: 'steal-mission-plans' }
 ];
 for (const type of ['expose-ambition', 'steal-mission-plans']) {
-    assert(api.getLuckyCardTypes().includes(type), `${type} is available in Hotseat`);
+    assert(api.getLuckyCardTypes().includes(type), `${type} is available in online games`);
     const card = state.luckyCards[0].find(entry => entry.type === type);
     for (const target of [0, 1, 5, '2', null, 2.5]) {
         assert(api.useLuckyCard(1, card.id, target), `Invalid objective intel target ${target}`);
@@ -832,15 +920,11 @@ for (const type of ['expose-ambition', 'steal-mission-plans']) {
     state.phase = 'RESOLVING';
     assert(api.useLuckyCard(1, card.id, 2), 'Intel cards are unavailable during resolution');
     state.phase = 'PLANNING';
-    state.turnIndex = 1;
-    assert(api.useLuckyCard(1, card.id, 2), 'Another Hotseat player cannot use the hand');
-    state.turnIndex = 0;
     state.multiplayer = true;
-    assert(api.getLuckyCardTypes().includes(type), `${type} is also available online`);
+    assert(api.getLuckyCardTypes().includes(type), `${type} remains available online`);
     state.committed[0] = true;
     assert(api.useLuckyCard(1, card.id, 2), 'Committed players cannot reveal objectives');
     state.committed[0] = false;
-    state.multiplayer = false;
     assert.equal(state.luckyCards[0].includes(card), true, 'Invalid uses retain the card');
 }
 assert.equal(state.objectiveIntel[0].length, 0, 'Invalid uses create no reports');
@@ -858,7 +942,7 @@ assert.equal(api.useLuckyCard(1, 'expose-test', 2), 'That Lucky Card is not in y
 assert.equal(api.useLuckyCard(1, 'missions-test', 2), null);
 assert.equal(state.objectiveIntel[0][1].objectives.length, 2, 'All current missions, including failed ones, are copied');
 assert.equal(state.objectiveIntel[0][1].objectives[1].status, 'failed');
-assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), [2, 0, 0, 0]);
+assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), [2, ...Array(15).fill(0)]);
 assert.doesNotMatch(actions.slice(-2).join(' '), /Builder|Secret|Richest|Hidden/,
     'Public logs do not reveal objective contents');
 const savedIntel = JSON.stringify(state.objectiveIntel[0]);
@@ -880,7 +964,7 @@ assert.doesNotMatch(elements.get('lucky-cards-p2').querySelector('.lucky-card-op
     /Private objective reports/, 'The target does not see the viewer reports');
 api.renderLuckyCards(1, false);
 assert.equal(panel.querySelector('.lucky-card-options').innerHTML, '',
-    'Hotseat handoffs clear private reports from the hidden panel');
+    'A hidden card panel clears private reports from the DOM');
 for (const [type, target] of [['expose-ambition', 3], ['steal-mission-plans', 2]]) {
     state.luckyCards[0].push({ id: type, type });
     assert.match(api.useLuckyCard(1, type, target), /no .*objectives to reveal/);
@@ -894,9 +978,9 @@ for (const [roll, expected] of [[0, 'Richest secret'], [0.999999, '<Hidden army>
         'Random selection includes the first and last objectives, including completed objectives');
 }
 state.reset();
-assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), [0, 0, 0, 0],
+assert.deepEqual(Array.from(state.objectiveIntel, reports => reports.length), Array(16).fill(0),
     'New games clear all private reports');
-assert(!api.getLuckyCardTypes().includes('spy-plans'), 'Spyglass is not available in Hotseat');
+assert(api.getLuckyCardTypes().includes('spy-plans'), 'Spyglass is available in every multiplayer match');
 state.multiplayer = true;
 state.phase = 'PLANNING';
 state.round = 9;
@@ -924,12 +1008,11 @@ assert(api.getAllPlannedMoves().some(move => move.player === 2 &&
     move.from[0] === 2 && move.to[0] === 3), 'Revealed orders appear in planned moves as the chosen player');
 assert.equal(state.luckyCards[0].some(card => card.id === 'spyglass-test'), false);
 assert.match(actions.at(-1), /used Spyglass on Player 2/);
-state.multiplayer = false;
 state.luckyCards[0].push({ id: 'offline-spyglass', type: 'spy-plans' });
-assert.match(api.useLuckyCard(1, 'offline-spyglass', 2), /only available in online multiplayer/);
-assert(state.luckyCards[0].some(card => card.id === 'offline-spyglass'),
-    'An online-only card is not consumed in Hotseat');
+assert.equal(api.useLuckyCard(1, 'offline-spyglass', 2), null);
+assert(!state.luckyCards[0].some(card => card.id === 'offline-spyglass'),
+    'Spyglass use is no longer gated by a local-play mode');
 state.reset();
-assert.deepEqual(Array.from(state.planningIntel, reports => reports.length), [0, 0, 0, 0],
+assert.deepEqual(Array.from(state.planningIntel, reports => reports.length), Array(16).fill(0),
     'New games clear live planning intelligence');
 console.log('Lucky Card purchases, effects, duration, restrictions, and hand UI checks passed.');

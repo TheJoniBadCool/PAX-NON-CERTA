@@ -1,4 +1,5 @@
         const gameState = new GameState();
+        let pendingWatchtowerCardId = null;
 
         // DOM Elements
         const boardEl = document.getElementById('board');
@@ -12,9 +13,6 @@
         const btnSallyOut = document.getElementById('btn-sally-out');
         const btnRestart = document.getElementById('btn-restart');
         const btnEditNames = document.getElementById('btn-edit-names');
-        const playerSelectionModal = document.getElementById('player-selection-modal');
-        const playerSelectionError = document.getElementById('player-selection-error');
-        const btnStartSelectedGame = document.getElementById('btn-start-selected-game');
         const playerNamesModal = document.getElementById('player-names-modal');
         const playerNamesEditor = document.getElementById('player-names-editor');
         const customSetupModal = document.getElementById('custom-setup-modal');
@@ -25,14 +23,8 @@
         const btnSaveCustomSetup = document.getElementById('btn-save-custom-setup');
         const btnLoadCustomSetup = document.getElementById('btn-load-custom-setup');
         const btnConfirmCustomSetup = document.getElementById('btn-confirm-custom-setup');
-        const savedSetupListEl = document.getElementById('saved-setup-list');
         const customSavedSetupListEl = document.getElementById('custom-saved-setup-list');
         const btnRules = document.getElementById('btn-rules');
-        const privacyOverlay = document.getElementById('privacy-overlay');
-        const privacyTitle = document.getElementById('privacy-title');
-        const privacyDesc = document.getElementById('privacy-desc');
-        const privacyIcon = document.getElementById('privacy-icon');
-        const btnPrivacyReady = document.getElementById('btn-privacy-ready');
         const clashOverlay = document.getElementById('clash-overlay');
         const battleConnector = document.getElementById('battle-connector');
         const battleConnectorLine = document.getElementById('battle-connector-line');
@@ -216,6 +208,13 @@
                 targets.classList.toggle('hidden');
                 select.setAttribute('aria-expanded', String(!targets.classList.contains('hidden')));
             }
+            const place = event.target.closest('[data-lucky-place]');
+            if (place && canEditPlans()) {
+                pendingWatchtowerCardId = place.dataset.luckyPlace;
+                boardEl.classList.add('placing-watchtower');
+                hintTextEl.innerText = 'Click any square on the board to place the Watchtower. Press Escape to cancel.';
+                return;
+            }
             const use = event.target.closest('[data-lucky-use]');
             if (!use || !canEditPlans()) return;
             const player = gameState.turnIndex + 1;
@@ -244,11 +243,21 @@
         });
         window.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
+                pendingWatchtowerCardId = null;
+                boardEl.classList.remove('placing-watchtower');
                 document.querySelectorAll('.lucky-cards[open]').forEach(panel => { panel.open = false; });
             }
         });
         boardEl.addEventListener('click', event => {
             const button = event.target.closest('[data-province-food]');
+            if (button && pendingWatchtowerCardId) {
+                const square = button.closest('.square');
+                if (square) {
+                    const index = Array.prototype.indexOf.call(boardEl.children, square);
+                    handleSquareClick(Math.floor(index / gameState.boardSize), index % gameState.boardSize);
+                }
+                return;
+            }
             if (!button || button.disabled || !canEditPlans()) return;
             const province = Number(button.dataset.provinceFood);
             pieceTooltip.classList.add('hidden');
@@ -302,7 +311,6 @@
         const roundTagEl = document.getElementById('round-tag');
         const hintTextEl = document.getElementById('hint-text');
         let battleTargetSquare = null;
-        let hotseatMapPreview = null;
         let customMapPreview = null;
         btnToggleCombatLog.addEventListener('click', () => {
             const isExpanded = btnToggleCombatLog.getAttribute('aria-expanded') === 'true';
@@ -458,6 +466,7 @@
         }
 
         function getNextUnitName(player, type) {
+            if (player === REBEL_PLAYER_ID) return `R${type}${Date.now()}_${Math.random()}`;
             const sequence = gameState.nextUnitSequence[player - 1]++;
             return `${PLAYER_CODES[player - 1]}${type}${sequence}`;
         }
@@ -530,15 +539,15 @@
             gameState.mercenaryContracts = [];
             gameState.mercenaryAuction = null;
             gameState.nextMercenaryAuctionId = 1;
-            gameState.mercenaryPlanRevisions = [0, 0, 0, 0];
+            gameState.mercenaryPlanRevisions = Array(PLAYERS.length).fill(0);
             gameState.activePlayers = selectedPlayers;
             gameState.startingPosition = customBoard ? 'custom' : startingPosition;
             gameState.startingArmy = startingArmy;
-            gameState.capitalTowerIds = [null, null, null, null];
-            gameState.horde = [false, false, false, false];
-            gameState.startingProvinces = [null, null, null, null];
-            gameState.startingProvinceExtras = [[], [], [], []];
-            gameState.startingConfirmed = [false, false, false, false];
+            gameState.capitalTowerIds = Array(PLAYERS.length).fill(null);
+            gameState.horde = Array(PLAYERS.length).fill(false);
+            gameState.startingProvinces = Array(PLAYERS.length).fill(null);
+            gameState.startingProvinceExtras = Array.from({ length: PLAYERS.length }, () => []);
+            gameState.startingConfirmed = Array(PLAYERS.length).fill(false);
             btnEditNames.classList.remove('hidden');
             initBoard(customBoard, boardSize, seed, customMap);
             gameState.turnIndex = gameState.activePlayers.findIndex(isSelected => isSelected);
@@ -549,37 +558,35 @@
             gameState.provinceFoodOwners = Array(16).fill(null);
             gameState.lastProvinceFoodRound = null;
             reconcileProvinceFood();
-            gameState.plans = [[], [], [], []];
-            gameState.movementPaths = [[], [], [], []];
+            gameState.plans = Array.from({ length: PLAYERS.length }, () => []);
+            gameState.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
             gameState.tracingPathId = null;
             gameState.pendingPathAction = null;
             gameState.diplomacy = createDiplomacyState();
-            gameState.diplomacyReviewer = null;
             gameState.resourceTrades = [];
             gameState.nextResourceTradeId = 1;
-            gameState.builderProgress = [1, 2, 3, 4].map(() => ({ castles: [], resources: [] }));
+            gameState.builderProgress = Array.from({ length: PLAYERS.length }, () => ({ castles: [], resources: [] }));
             document.getElementById('resource-trade-modal').classList.add('hidden');
             gameState.pendingSpoils = null;
             document.getElementById('allied-spoils-modal').classList.add('hidden');
-            document.getElementById('alliance-review-modal').classList.add('hidden');
             gameState.selectedSquare = null;
             gameState.validMoves = [];
             gameState.lockedPieceIds = new Set();
             gameState.pendingMerge = null;
             gameState.selectedHeldPiece = null;
             gameState.pendingTransfer = null;
-            gameState.retreating = [[], [], [], []];
-            gameState.deadPieces = [[], [], [], []];
+            gameState.retreating = Array.from({ length: PLAYERS.length }, () => []);
+            gameState.deadPieces = Array.from({ length: PLAYERS.length }, () => []);
             gameState.sieges = [];
             gameState.pendingCapture = null;
             gameState.captureRecipient = null;
             renderCaptureChoices();
-            gameState.nextUnitSequence = [1, 1, 1, 1];
+            gameState.nextUnitSequence = Array(PLAYERS.length).fill(1);
             if (gameState.phase === 'STARTING_POSITION') {
-                gameState.objectives = [[], [], [], []];
-                gameState.scores = [0, 0, 0, 0];
-                gameState.missionBatches = [null, null, null, null];
-                gameState.missionPoints = [0, 0, 0, 0];
+                gameState.objectives = Array.from({ length: PLAYERS.length }, () => []);
+                gameState.scores = Array(PLAYERS.length).fill(0);
+                gameState.missionBatches = Array(PLAYERS.length).fill(null);
+                gameState.missionPoints = Array(PLAYERS.length).fill(0);
             } else {
                 initializeCapitals();
                 initializeObjectives();
@@ -596,8 +603,6 @@
             document.getElementById('map-seed-display').innerText = `Map seed: ${gameState.mapSeed}`;
 
             document.getElementById('gameover-modal').classList.add('hidden');
-            playerSelectionModal.classList.add('hidden');
-            privacyOverlay.classList.add('hidden');
             clashOverlay.classList.add('hidden');
             clearBattleTarget();
             mergePrompt.classList.add('hidden');
@@ -610,44 +615,29 @@
         }
 
         function showCustomSetup(selectedPlayers, setupBoard = null, setupMap = null) {
-            if (!Multiplayer.isEditingSetup()) {
-                const thresholds = readScoreThresholds();
-                if (!thresholds) return;
-                Object.assign(gameState, thresholds);
-            }
-            const planningTime = PlanningTimer.readSettings(Multiplayer.isEditingSetup() ? 'mp-' : '');
+            const planningTime = PlanningTimer.readSettings('mp-');
             if (planningTime === null) return;
             PlanningTimer.stop();
             gameState.planningTimeSeconds = planningTime;
             gameState.activePlayers = selectedPlayers;
             if (setupBoard) gameState.boardSize = setupBoard.length;
             gameState.customSetupBoard = setupBoard || createEmptySetupBoard();
-            gameState.nextUnitSequence = [1, 1, 1, 1];
+            gameState.nextUnitSequence = Array(PLAYERS.length).fill(1);
             gameState.customSetupPlayer = selectedPlayers.findIndex(Boolean);
             gameState.customSetupType = 'p';
             document.getElementById('custom-edit-tool').value = 'piece';
             document.querySelectorAll('.custom-piece-option').forEach(button =>
                 button.classList.toggle('selected', button.dataset.pieceType === 'p'));
-            const multiplayerSetup = Multiplayer.isEditingSetup();
-            if (!multiplayerSetup) gameState.fogSight = document.getElementById('fog-sight').value;
-            gameState.resourceMode = document.getElementById(
-                multiplayerSetup ? 'mp-resource-mode' : 'resource-mode').value;
-            gameState.resourceBalance = document.getElementById(
-                multiplayerSetup ? 'mp-resource-balance' : 'resource-balance').value;
+            gameState.fogSight = document.getElementById('mp-fog-sight').value;
+            gameState.resourceMode = document.getElementById('mp-resource-mode').value;
+            gameState.resourceBalance = document.getElementById('mp-resource-balance').value;
             gameState.resourceProductionInterval = Number(document.getElementById(
-                multiplayerSetup ? 'mp-resource-production-interval' : 'resource-production-interval').value || 1);
+                'mp-resource-production-interval').value || 1);
             gameState.resourceCapitals = gameState.resourceMode === '16' || document.getElementById(
-                multiplayerSetup ? 'mp-resource-capitals' : 'resource-capitals').checked;
-            document.getElementById('custom-resource-options').classList.toggle('hidden', multiplayerSetup);
-            document.getElementById('custom-resource-mode').value = gameState.resourceMode;
-            document.getElementById('custom-resource-balance').value = gameState.resourceBalance;
-            document.getElementById('custom-resource-capitals').checked = gameState.resourceCapitals;
-            document.getElementById('btn-custom-setup-back').classList.toggle('hidden', !multiplayerSetup);
-            btnConfirmCustomSetup.innerText = multiplayerSetup ? 'Use Placement' : 'Confirm Placement';
-            const priorSeed = multiplayerSetup
-                ? document.getElementById('mp-map-seed').value
-                : document.getElementById('map-seed').value;
-            document.getElementById('custom-map-seed').value = priorSeed.trim();
+                'mp-resource-capitals').checked;
+            btnConfirmCustomSetup.innerText = 'Use Placement';
+            document.getElementById('custom-map-seed').value =
+                document.getElementById('mp-map-seed').value.trim();
             customSetupStatusEl.innerText = 'Sandbox: place any pieces, paint terrain, and add resources with custom probabilities.';
             renderCustomSetupPlayers();
             invalidateCustomMapPreview();
@@ -655,10 +645,9 @@
                 ensureCustomMap(setupMap);
                 refreshCustomMapPreview();
             }
-            playerSelectionModal.classList.add('hidden');
             customSetupModal.classList.remove('hidden');
             updateCustomMapPreviewControls();
-            renderAllSavedSetups();
+            renderSavedSetups(customSavedSetupListEl, true);
         }
 
         function confirmCustomSetup() {
@@ -669,20 +658,7 @@
                 customSetupStatusEl.innerText = gateError;
                 return;
             }
-            if (Multiplayer.isEditingSetup()) {
-                Multiplayer.confirmSetup();
-                return;
-            }
-            const seed = document.getElementById('custom-map-seed').value.trim();
-            if (!customMapPreview || customMapPreview.signature !== getCustomMapSignature(seed)) {
-                customSetupStatusEl.innerText = 'Generate a map preview for this placement before starting.';
-                updateCustomMapPreviewControls();
-                return;
-            }
-            customSetupModal.classList.add('hidden');
-            document.getElementById('map-seed').value = seed;
-            startNewGame(gameState.activePlayers, gameState.customSetupBoard, gameState.boardSize,
-                seed, customMapPreview.starting);
+            Multiplayer.confirmSetup();
         }
 
         function getCustomMapSignature(seed) {
@@ -700,7 +676,6 @@
         }
 
         function updateCustomMapPreviewControls() {
-            updateCapitalResourceOption('custom-');
             btnConfirmCustomSetup.disabled = false;
         }
 
@@ -758,8 +733,7 @@
             const seedInput = document.getElementById('custom-map-seed');
             const seed = seedInput.value.trim() || createRandomMapSeed();
             seedInput.value = seed;
-            document.getElementById('map-seed').value = seed;
-            if (Multiplayer.isEditingSetup()) document.getElementById('mp-map-seed').value = seed;
+            document.getElementById('mp-map-seed').value = seed;
             let starting;
             try {
                 starting = createStartingBoard(
@@ -778,112 +752,25 @@
             updateCustomMapPreviewControls();
         }
 
-        function showPlayerSelection() {
-            cancelBattleProgress();
-            PlanningTimer.stop();
-            playerSelectionError.innerText = '';
-            document.getElementById('board-size').value = String(gameState.boardSize);
-            document.querySelectorAll('.player-name-input').forEach(input => {
-                input.value = PLAYERS[Number(input.dataset.playerName) - 1].name;
-            });
-            btnEditNames.classList.add('hidden');
-            customSetupModal.classList.add('hidden');
-            hotseatMapPreview = null;
-            document.getElementById('map-preview').innerHTML = '';
-            document.getElementById('map-preview-status').innerText = 'Generate a map to preview the starting layout.';
-            updateHotseatMapControls();
-            playerSelectionModal.classList.remove('hidden');
-            renderAllSavedSetups();
-        }
-
-        function getSelectedHotseatPlayers() {
-            return [...document.querySelectorAll('#player-selection-list input[type="checkbox"]')]
-                .map(input => input.checked);
-        }
-
-        function getHotseatMapSignature(seed) {
-            return JSON.stringify({
-                players: getSelectedHotseatPlayers(),
-                size: Number(document.getElementById('board-size').value),
-                progression: document.querySelector('input[name="progression-mode"]:checked').value,
-                resources: document.getElementById('resource-mode').value,
-                resourceBalance: document.getElementById('resource-balance').value,
-                resourceCapitals: document.getElementById('resource-capitals').checked,
-                startingPosition: document.querySelector('input[name="setup-mode"]:checked').value,
-                startingArmy: document.getElementById('starting-army').value,
-                startingProvinceCount: Number(document.getElementById('starting-province-count').value),
-                seed
-            });
-        }
-
-        function updateHotseatMapControls() {
-            updateCapitalResourceOption();
-            const isCustom = document.querySelector('input[name="setup-mode"]:checked').value === 'custom';
-            document.getElementById('hotseat-map-preview-controls').classList.toggle('hidden', isCustom);
-            const seed = document.getElementById('map-seed').value.trim();
-            const current = seed && hotseatMapPreview &&
-                hotseatMapPreview.signature === getHotseatMapSignature(seed);
-            btnStartSelectedGame.disabled = !isCustom && !current;
-        }
-
-        function generateHotseatMapPreview() {
-            const players = getSelectedHotseatPlayers();
-            if (players.filter(Boolean).length < 2) {
-                document.getElementById('map-preview-status').innerText = 'Select at least two players before generating a map.';
-                return;
-            }
-            const seedInput = document.getElementById('map-seed');
-            const seed = seedInput.value.trim() || createRandomMapSeed();
-            seedInput.value = seed;
-            const size = Number(document.getElementById('board-size').value);
-            const progression = document.querySelector('input[name="progression-mode"]:checked').value;
-            let starting;
-            try {
-                starting = createStartingBoard(players, size, seed, null, progression,
-                    document.getElementById('resource-mode').value,
-                    document.getElementById('resource-balance').value,
-                    document.getElementById('resource-capitals').checked, null,
-                    document.querySelector('input[name="setup-mode"]:checked').value,
-                    document.getElementById('starting-army').value,
-                    Number(document.getElementById('starting-province-count').value));
-            } catch (error) {
-                if (!(error instanceof ResourceBalanceError)) throw error;
-                hotseatMapPreview = null;
-                document.getElementById('map-preview').innerHTML = '';
-                document.getElementById('map-preview-status').innerText = error.message;
-                updateHotseatMapControls();
-                return;
-            }
-            renderMapPreview(document.getElementById('map-preview'), starting, size);
-            hotseatMapPreview = { seed, signature: getHotseatMapSignature(seed) };
-            document.getElementById('map-preview-status').innerText =
-                'Preview ready. Starting the game will use this exact map and seed.';
-            updateHotseatMapControls();
-        }
-
         function cleanPlayerName(value, index) {
             return String(value || '').replace(/[<>]/g, '').trim().slice(0, 16) || PLAYERS[index].colorName;
         }
 
         function showPlayerNamesEditor() {
             playerNamesEditor.innerHTML = '';
-            const indices = gameState.multiplayer ? [Multiplayer.getMyIndex()] : [0, 1, 2, 3];
-            document.getElementById('player-names-help').innerText = gameState.multiplayer
-                ? 'Change the name shown for you in this room.'
-                : 'Choose the names shown throughout the game.';
-            indices.forEach(index => {
-                const label = document.createElement('label');
-                label.style.color = PLAYERS[index].color;
-                label.innerText = `Player ${index + 1} (${PLAYERS[index].colorName})`;
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.maxLength = 16;
-                input.dataset.playerNameEditor = String(index + 1);
-                input.value = PLAYERS[index].name;
-                input.setAttribute('aria-label', `Player ${index + 1} name`);
-                label.appendChild(input);
-                playerNamesEditor.appendChild(label);
-            });
+            const index = Multiplayer.getMyIndex();
+            document.getElementById('player-names-help').innerText = 'Change the name shown for you in this room.';
+            const label = document.createElement('label');
+            label.style.color = PLAYERS[index].color;
+            label.innerText = `Player ${index + 1} (${PLAYERS[index].colorName})`;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.maxLength = 16;
+            input.dataset.playerNameEditor = String(index + 1);
+            input.value = PLAYERS[index].name;
+            input.setAttribute('aria-label', `Player ${index + 1} name`);
+            label.appendChild(input);
+            playerNamesEditor.appendChild(label);
             playerNamesModal.classList.remove('hidden');
             playerNamesEditor.querySelector('input').focus();
         }
@@ -892,11 +779,7 @@
             playerNamesEditor.querySelectorAll('input').forEach(input => {
                 const index = Number(input.dataset.playerNameEditor) - 1;
                 const name = cleanPlayerName(input.value, index);
-                if (gameState.multiplayer) {
-                    Multiplayer.renameMyPlayer(name);
-                } else {
-                    PLAYERS[index].name = name;
-                }
+                Multiplayer.renameMyPlayer(name);
             });
             playerNamesModal.classList.add('hidden');
             updatePlayerCards();
@@ -907,7 +790,7 @@
             return gameState.phase === 'PLANNING' &&
                 !isMercenaryActionBlocked(gameState.turnIndex + 1) &&
                 !PlanningTimer.expired() &&
-                (!gameState.multiplayer || !Multiplayer.isPendingCommit());
+                !Multiplayer.isPendingCommit();
         }
 
         function showPieceTooltip(r, c, square) {
@@ -1119,6 +1002,27 @@
         }
 
         function handleSquareClick(r, c) {
+            if (pendingWatchtowerCardId) {
+                const cardId = pendingWatchtowerCardId;
+                pendingWatchtowerCardId = null;
+                boardEl.classList.remove('placing-watchtower');
+                if (!canEditPlans()) return;
+                const player = gameState.turnIndex + 1;
+                const target = `${r}:${c}`;
+                if (gameState.multiplayer && !Multiplayer.isHost()) {
+                    Multiplayer.requestLuckyCard(cardId, target);
+                    hintTextEl.innerText = `Watchtower placement requested at ${coordsToNotation(r, c)}.`;
+                    return;
+                }
+                const error = useLuckyCard(player, cardId, target);
+                hintTextEl.innerText = error || `Watchtower placed at ${coordsToNotation(r, c)}.`;
+                if (!error) {
+                    updatePlayerCards();
+                    renderBoard();
+                    if (gameState.multiplayer) Multiplayer.syncAlliedState();
+                }
+                return;
+            }
             if (!canEditPlans()) return;
             if (!pieceTooltip.classList.contains('hidden')) {
                 dismissPieceTooltip();
@@ -1563,105 +1467,26 @@
         function commitCurrentPlans() {
             siegePopup.classList.add('hidden');
             hideRequirements();
-            if (gameState.multiplayer) {
-                Multiplayer.toggleCommit();
-                return;
-            }
-            if (gameState.phase !== 'PLANNING') return;
-            finalizeMovementPaths(gameState.turnIndex + 1);
-            pieceTooltip.classList.add('hidden');
-            advanceTurn();
+            Multiplayer.toggleCommit();
         }
 
         btnFinishPlan.addEventListener('click', commitCurrentPlans);
 
-        function advanceTurn() {
-            PlanningTimer.stop();
-            gameState.selectedSquare = null;
-            gameState.validMoves = [];
-
-            // Find next uneliminated player
-            let nextIndex = (gameState.turnIndex + 1) % 4;
-            let fullCycleCompleted = false;
-
-            while (gameState.eliminated[nextIndex]) {
-                nextIndex = (nextIndex + 1) % 4;
-                if (nextIndex === gameState.turnIndex) {
-                    fullCycleCompleted = true;
-                    break;
-                }
-            }
-
-            if (nextIndex <= gameState.turnIndex) {
-                fullCycleCompleted = true;
-            }
-
-            if (fullCycleCompleted) {
-                beginAllianceReview();
-            } else {
-                gameState.turnIndex = nextIndex;
-                showPrivacyOverlay();
-            }
-        }
-
-        btnPrivacyReady.addEventListener('click', () => {
-            privacyOverlay.classList.add('hidden');
-            if (gameState.diplomacyReviewer !== null) {
-                gameState.phase = 'ALLIANCE_REVIEW';
-                updatePlayerCards();
-                renderBoard();
-                renderAllianceReview();
-                return;
-            }
-            gameState.phase = 'PLANNING';
-            PlanningTimer.start();
-            updatePlayerCards();
-            renderBoard();
-        });
-
-        document.querySelectorAll('.diplomacy-actions, #alliance-review-requests').forEach(panel => {
+        document.querySelectorAll('.diplomacy-actions').forEach(panel => {
             panel.addEventListener('click', event => {
                 const tradeButton = event.target.closest('button[data-trade-action]');
                 if (tradeButton && !tradeButton.disabled) {
                     const target = Number(tradeButton.dataset.target);
                     const action = tradeButton.dataset.tradeAction;
                     if (action === 'propose') showResourceTradeProposal(target);
-                    else if (gameState.multiplayer) {
-                        Multiplayer.requestResourceTrade(target, action, null, Number(tradeButton.dataset.tradeId));
-                    } else {
-                        const error = applyResourceTradeAction(gameState.turnIndex, target, action,
-                            null, Number(tradeButton.dataset.tradeId));
-                        if (error) {
-                            hintTextEl.innerText = error;
-                            document.getElementById('alliance-review-error').innerText = error;
-                            return;
-                        }
-                        updatePlayerCards();
-                        if (gameState.phase === 'ALLIANCE_REVIEW') {
-                            if (hasPendingPlayerRequests(gameState.turnIndex)) renderAllianceReview();
-                            else beginAllianceReview();
-                        }
-                    }
+                    else Multiplayer.requestResourceTrade(target, action, null, Number(tradeButton.dataset.tradeId));
                     return;
                 }
                 const button = event.target.closest('button[data-diplomacy-action]');
                 if (!button || button.disabled) return;
                 const target = Number(button.dataset.target);
                 const action = button.dataset.diplomacyAction;
-                if (gameState.multiplayer) {
-                    Multiplayer.requestDiplomacy(target, action);
-                    return;
-                }
-                const error = applyDiplomacyAction(gameState.turnIndex, target, action);
-                if (error) {
-                    hintTextEl.innerText = error;
-                    return;
-                }
-                updatePlayerCards();
-                if (gameState.phase === 'ALLIANCE_REVIEW') {
-                    if (hasPendingPlayerRequests(gameState.turnIndex)) renderAllianceReview();
-                    else beginAllianceReview();
-                }
+                Multiplayer.requestDiplomacy(target, action);
             });
         });
 
@@ -1678,26 +1503,16 @@
                 terms[side] = Object.fromEntries(RESOURCE_TYPES.map(({ key }) =>
                     [key, form.elements.namedItem(`${side}-${key}`).valueAsNumber]));
             }
-            if (gameState.multiplayer) {
-                if (await Multiplayer.requestResourceTrade(target, 'propose', terms)) {
-                    document.getElementById('resource-trade-modal').classList.add('hidden');
-                }
-                return;
+            if (await Multiplayer.requestResourceTrade(target, 'propose', terms)) {
+                document.getElementById('resource-trade-modal').classList.add('hidden');
             }
-            const error = applyResourceTradeAction(gameState.turnIndex, target, 'propose', terms);
-            if (error) {
-                document.getElementById('resource-trade-error').innerText = error;
-                return;
-            }
-            document.getElementById('resource-trade-modal').classList.add('hidden');
-            updatePlayerCards();
         });
 
         // --- SIMULTANEOUS TURN RESOLUTION & COMBAT ENGINE ---
         async function resolveAllMoves() {
             PlanningTimer.stop();
             gameState.phase = 'RESOLVING';
-            gameState.planningIntel = [[], [], [], []];
+            gameState.planningIntel = Array.from({ length: PLAYERS.length }, () => []);
             gameState.intelPlans = [];
             syncSieges();
             updatePlayerCards();
@@ -1715,7 +1530,7 @@
 
             // Collect all proposed movements
             const allIntendedMoves = [];
-            for (let p = 0; p < 4; p++) {
+            for (let p = 0; p < PLAYERS.length; p++) {
                 if (gameState.eliminated[p]) continue;
                 for (const m of gameState.plans[p]) {
                     if (m.prisonerAction) continue;
@@ -2010,13 +1825,13 @@
 
             // Reset planned moves for next turn
             advanceMovementPaths(allIntendedMoves);
-            gameState.plans = [[], [], [], []];
+            gameState.plans = Array.from({ length: PLAYERS.length }, () => []);
             applySiegeRoundProgress();
             updateHillHeld(hillOccupants, allIntendedMoves);
             if (gameState.multiplayer) await Multiplayer.advanceInterceptRound(gameState.round + 1);
             gameState.round++;
             expireMercenaryContracts();
-            gameState.forceMarch = [[], [], [], []];
+            gameState.forceMarch = Array.from({ length: PLAYERS.length }, () => []);
             updateRoundDisplay();
             processRetreatsAtRoundStart();
             reconcileCapitals();
@@ -2032,9 +1847,6 @@
                 !winners.length && !draw) issueMissionBatches(gameState.round);
             renderBoard();
 
-            // Count active players remaining
-            const activePlayers = gameState.eliminated.map((elim, idx) => elim ? null : idx).filter(v => v !== null);
-
             if (winners.length || draw) {
                 gameState.phase = 'GAME_OVER';
                 const winnerNames = winners.map(index => PLAYERS[index].name).join(' & ');
@@ -2045,12 +1857,9 @@
                 document.getElementById('gameover-modal').classList.remove('hidden');
                 updatePlayerCards();
                 renderBoard();
-                if (gameState.multiplayer) Multiplayer.onGameOver();
-            } else if (gameState.multiplayer) {
-                Multiplayer.beginNextRound();
+                Multiplayer.onGameOver();
             } else {
-                gameState.turnIndex = activePlayers[0];
-                showPrivacyOverlay();
+                Multiplayer.beginNextRound();
             }
         }
 
@@ -2073,7 +1882,9 @@
                         candidatesByPlayer[candidate.player].push(candidate);
                     });
 
-                    const mergedCandidates = Object.values(candidatesByPlayer).map(candidates => {
+                    const mergedCandidates = Object.entries(candidatesByPlayer)
+                        .sort(([a], [b]) => (Number(a) || PLAYERS.length + 1) - (Number(b) || PLAYERS.length + 1))
+                        .map(([, candidates]) => {
                         const contents = candidates.flatMap(candidate => candidate.contents || [{
                             id: `${candidate.pieceId}::unit::0`,
                             player: candidate.player,
@@ -2253,7 +2064,7 @@
                                     ? getPieceAt(tr, tc)
                                     : null;
                                 if (conqueredTower && isTowerPiece(conqueredTower)) {
-                                    if (cand.player <= PLAYERS.length && conqueredTower.player !== cand.player &&
+                                    if (cand.player >= 1 && cand.player <= PLAYERS.length && conqueredTower.player !== cand.player &&
                                         typeof recordDefendorCastleLoss === 'function') {
                                         getPieceContents(conqueredTower)
                                             .filter(unit => getUnitType(unit) === 'r')
@@ -2295,7 +2106,7 @@
                             const retained = [];
                             result.survivors.forEach(unit => {
                                 if (isSiege && getUnitType(unit) === 'r') {
-                                    if (survivor.player <= PLAYERS.length && survivor.player !== cand.player &&
+                                    if (survivor.player >= 1 && survivor.player <= PLAYERS.length && survivor.player !== cand.player &&
                                         typeof recordDefendorCastleLoss === 'function') {
                                         recordDefendorCastleLoss(cand.player, unit.castleId);
                                     }
@@ -2339,7 +2150,7 @@
                             capturedUnits.forEach(unit => {
                                 const captive = {
                                     ...unit,
-                                    originalPlayer: unit.originalPlayer || unit.player,
+                                    originalPlayer: unit.originalPlayer ?? unit.player,
                                     player: REBEL_PLAYER_ID,
                                     prisonerOf: REBEL_PLAYER_ID
                                 };
@@ -2349,7 +2160,7 @@
                             beginCaptureChoices(survivor.player,
                                 capturedUnits.filter(unit => unit.player !== REBEL_PLAYER_ID || isPrisoner(unit))
                                     .map(unit => unit.player === REBEL_PLAYER_ID
-                                        ? { ...unit, player: unit.originalPlayer || unit.player }
+                                        ? { ...unit, player: unit.originalPlayer ?? unit.player }
                                         : unit),
                                 destination);
                         }
@@ -2586,7 +2397,7 @@
             document.getElementById('rules-modal').classList.add('hidden');
         });
 
-        const requestNewGame = () => gameState.multiplayer ? Multiplayer.onNewGameRequested() : showPlayerSelection();
+        const requestNewGame = () => Multiplayer.onNewGameRequested();
         btnRestart.addEventListener('click', requestNewGame);
         document.getElementById('btn-gameover-restart').addEventListener('click', requestNewGame);
         document.querySelectorAll('.custom-piece-option').forEach(button => {
@@ -2598,7 +2409,7 @@
         });
         btnResetCustomSetup.addEventListener('click', () => {
             gameState.customSetupBoard = createEmptySetupBoard();
-            gameState.nextUnitSequence = [1, 1, 1, 1];
+            gameState.nextUnitSequence = Array(PLAYERS.length).fill(1);
             customSetupStatusEl.innerText = 'Pieces reset. Your terrain and resources are unchanged.';
             refreshCustomMapPreview();
         });
@@ -2608,74 +2419,9 @@
             customSavedSetupListEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
         btnConfirmCustomSetup.addEventListener('click', confirmCustomSetup);
-        btnStartSelectedGame.addEventListener('click', () => {
-            const thresholds = readScoreThresholds();
-            if (!thresholds) return;
-            const planningTime = PlanningTimer.readSettings();
-            if (planningTime === null) return;
-            Object.assign(gameState, thresholds);
-            gameState.planningTimeSeconds = planningTime;
-            gameState.autoBattles = document.getElementById('auto-battles').checked;
-            const selectedPlayers = getSelectedHotseatPlayers();
-            if (selectedPlayers.filter(Boolean).length < 2) {
-                playerSelectionError.innerText = 'Select at least two players to start.';
-                return;
-            }
-            document.querySelectorAll('.player-name-input').forEach(input => {
-                const index = Number(input.dataset.playerName) - 1;
-                PLAYERS[index].name = cleanPlayerName(input.value, index);
-            });
-            gameState.progressionMode = document.querySelector('input[name="progression-mode"]:checked').value;
-            gameState.fogSight = document.getElementById('fog-sight').value;
-            gameState.resourceMode = document.getElementById('resource-mode').value;
-            gameState.resourceBalance = document.getElementById('resource-balance').value;
-            gameState.resourceProductionInterval =
-                Number(document.getElementById('resource-production-interval').value || 1);
-            gameState.resourceCapitals = gameState.resourceMode === '16' ||
-                document.getElementById('resource-capitals').checked;
-            gameState.showResourcesToOthers =
-                document.getElementById('show-resources-to-others').checked;
-            gameState.startingArmy = document.getElementById('starting-army').value;
-            gameState.startingProvinceCount = Number(document.getElementById('starting-province-count').value);
-            gameState.boardSize = Number(document.getElementById('board-size').value);
-            const setupMode = document.querySelector('input[name="setup-mode"]:checked').value;
-            if (setupMode === 'custom') {
-                playerSelectionModal.classList.add('hidden');
-                showCustomSetup(selectedPlayers);
-                return;
-            }
-            const seed = document.getElementById('map-seed').value.trim();
-            if (!hotseatMapPreview || hotseatMapPreview.signature !== getHotseatMapSignature(seed)) {
-                playerSelectionError.innerText = 'Generate a map preview before starting.';
-                updateHotseatMapControls();
-                return;
-            }
-            startNewGame(selectedPlayers, null, gameState.boardSize, hotseatMapPreview.seed, null,
-                setupMode, gameState.startingArmy);
-        });
-        document.getElementById('btn-generate-map').addEventListener('click', generateHotseatMapPreview);
         document.getElementById('btn-custom-generate-map').addEventListener('click', generateCustomMapPreview);
-        ['mode', 'balance'].forEach(setting => {
-            document.getElementById(`custom-resource-${setting}`).addEventListener('change', event => {
-                document.getElementById(`resource-${setting}`).value = event.target.value;
-                if (setting === 'mode') gameState.resourceMode = event.target.value;
-                else gameState.resourceBalance = event.target.value;
-                updateCapitalResourceOption('custom-');
-                gameState.resourceCapitals = document.getElementById('custom-resource-capitals').checked;
-                document.getElementById('resource-capitals').checked = gameState.resourceCapitals;
-                refreshCustomMapPreview();
-            });
-        });
-        document.getElementById('custom-resource-capitals').addEventListener('change', event => {
-            gameState.resourceCapitals = event.target.checked;
-            document.getElementById('resource-capitals').checked = event.target.checked;
-            refreshCustomMapPreview();
-        });
         const updateCustomMapSeed = () => {
-            document.getElementById('map-seed').value = document.getElementById('custom-map-seed').value;
-            if (Multiplayer.isEditingSetup()) {
-                document.getElementById('mp-map-seed').value = document.getElementById('custom-map-seed').value;
-            }
+            document.getElementById('mp-map-seed').value = document.getElementById('custom-map-seed').value;
             refreshCustomMapPreview();
         };
         document.getElementById('custom-map-seed').addEventListener('input', updateCustomMapSeed);
@@ -2683,24 +2429,6 @@
             document.getElementById('custom-map-seed').value = createRandomMapSeed();
             updateCustomMapSeed();
         });
-        const invalidateHotseatPreview = () => {
-            hotseatMapPreview = null;
-            document.getElementById('map-preview').innerHTML = '';
-            document.getElementById('map-preview-status').innerText =
-                'Settings changed. Generate a new map preview before starting.';
-            updateHotseatMapControls();
-        };
-        document.getElementById('btn-random-seed').addEventListener('click', () => {
-            document.getElementById('map-seed').value = createRandomMapSeed();
-            invalidateHotseatPreview();
-        });
-        document.querySelectorAll(
-            '#player-selection-list input[type="checkbox"], #board-size, #map-seed, #resource-mode, #resource-balance, #resource-capitals, #starting-army, #starting-province-count, ' +
-            'input[name="progression-mode"]'
-        ).forEach(input => input.addEventListener(input.id === 'map-seed' ? 'input' : 'change',
-            invalidateHotseatPreview));
-        document.querySelectorAll('input[name="setup-mode"]').forEach(input =>
-            input.addEventListener('change', invalidateHotseatPreview));
 
         // Start game on load
         window.onload = function() {

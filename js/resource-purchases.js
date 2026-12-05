@@ -28,6 +28,16 @@ const LUCKY_CARD_TYPES = {
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 2H22L30 10V22L22 30H10L2 22V10Z" fill="#dc2626" stroke="white"/><text x="16" y="19" text-anchor="middle" fill="white" font-size="9" font-weight="bold">STOP</text></svg>',
         description: 'Choose another player. Block movement, splits, transfers, retreat re-entry, and siege attacks this round and next. Defence is unaffected.'
     },
+    'bishop-invisibility': {
+        label: "Bishop's Veil",
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 25 12 16 29 7 12Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="16" cy="11" r="2" fill="currentColor"/><path d="m5 27 22-22" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
+        description: "Choose one of your Bishops. Its whole stack is invisible to hostile players for six rounds; if the stack splits, only the Bishop's new stack stays hidden."
+    },
+    watchtower: {
+        label: 'Watchtower',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 27h22M8 27V12h16v15M6 12l2-7h16l2 7ZM11 5v7m5-7v7m5-7v7M13 17h6v6h-6Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+        description: 'Place a hidden watchtower anywhere on the board. Reveals a 5x5 square area to you for 12 rounds.'
+    },
     'force-march': {
         label: 'Force March',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 4h6v7c0 2 2 3 5 4l3 2v4H3v-4l4-3c-2-1-4-3-4-5V4Z M15 14h6v5c0 2 2 3 5 4l3 2v4H15v-4l4-3c-2-1-4-3-4-5v-3Z" fill="currentColor"/></svg>',
@@ -117,8 +127,7 @@ const LUCKY_CARD_TYPES = {
 
 function getLuckyCardTypes() {
     return Object.keys(LUCKY_CARD_TYPES).filter(type =>
-        (type !== 'intercept' || (gameState.multiplayer && gameState.activePlayers.filter(Boolean).length >= 3)) &&
-        (type !== 'spy-plans' || gameState.multiplayer));
+        type !== 'intercept' || gameState.activePlayers.filter(Boolean).length >= 3);
 }
 
 function getForceMarchToken(player, pieceId) {
@@ -130,6 +139,20 @@ function hasForceMarchAllowance(piece, plans = gameState.plans[piece.player - 1]
     const token = getForceMarchToken(piece.player, piece.id);
     if (!token) return false;
     return !token.used || plans.some(plan => plan.forceMarch && plan.pieceId === piece.id);
+}
+
+function getBishopStackTargets(player) {
+    if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length ||
+        !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
+    const targets = [];
+    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        getSquarePieces(square).forEach(piece => {
+            if (piece.player !== player) return;
+            getCombatContents(piece).filter(unit => getUnitType(unit) === 'b')
+                .forEach(unit => targets.push({ piece, unit, row: r, column: c }));
+        });
+    }));
+    return targets;
 }
 
 function pieceHasRestingUnits(piece, plans = gameState.plans[piece.player - 1] || []) {
@@ -153,7 +176,7 @@ function getForceMarchTargets(player) {
 }
 
 function getRebelPawnTargets(player) {
-    if (!Number.isInteger(player) || player < 1 || player > 4 ||
+    if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length ||
         !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
     const targets = [];
     gameState.board.forEach((row, r) => row.forEach((square, c) => {
@@ -165,14 +188,14 @@ function getRebelPawnTargets(player) {
 }
 
 function getPrisonerReleaseTargets(player) {
-    if (!Number.isInteger(player) || player < 1 || player > 4) return [];
+    if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length) return [];
     const targets = [];
     const addPrisoners = (captor, contents, target) => {
-        if (!Number.isInteger(captor) || captor < 1 || captor > 4 ||
+        if (!Number.isInteger(captor) || captor < 1 || captor > PLAYERS.length ||
             arePlayersFriendly(captor, player)) return;
         getPieceContents({ player: captor, contents }).forEach(unit => {
             if (isPrisoner(unit) && unit.prisonerOf === captor &&
-                (unit.originalPlayer || unit.player) === player) {
+                (unit.originalPlayer ?? unit.player) === player) {
                 targets.push({ ...target, captor, unit });
             }
         });
@@ -187,20 +210,20 @@ function getPrisonerReleaseTargets(player) {
 }
 
 function getRallyHomeTargets(player) {
-    if (!Number.isInteger(player) || player < 1 || player > 4) return [];
+    if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length) return [];
     return (gameState.retreating[player - 1] || [])
         .filter(entry => entry.player === player && typeof entry.id === 'string' && entry.contents?.length)
         .map(entry => ({ entry }));
 }
 
 function getHarassTargets(player) {
-    if (!Number.isInteger(player) || player < 1 || player > 4 ||
+    if (!Number.isInteger(player) || player < 1 || player > PLAYERS.length ||
         !gameState.activePlayers[player - 1] || gameState.eliminated[player - 1]) return [];
     const visibility = getFogVisibility(player);
     const targets = [];
     gameState.board.forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
-            if (piece.player < 1 || piece.player > 4 || piece.player === player ||
+            if (piece.player < 1 || piece.player > PLAYERS.length || piece.player === player ||
                 !gameState.activePlayers[piece.player - 1] || gameState.eliminated[piece.player - 1] ||
                 arePlayersFriendly(player, piece.player)) return;
             const visible = getVisiblePieces(r, c, player, visibility)
@@ -237,12 +260,10 @@ function renderLuckyCardBack(withPlus = false) {
 }
 
 function canUseLuckyCards(player) {
-    return Number.isInteger(player) && player >= 1 && player <= 4 &&
+    return Number.isInteger(player) && player >= 1 && player <= PLAYERS.length &&
         !isMercenaryActionBlocked(player) &&
         gameState.activePlayers[player - 1] && !gameState.eliminated[player - 1] &&
-        (gameState.multiplayer
-            ? ['PLANNING', 'COMMITTED'].includes(gameState.phase) && !gameState.committed[player - 1]
-            : gameState.phase === 'PLANNING' && player === gameState.turnIndex + 1);
+        ['PLANNING', 'COMMITTED'].includes(gameState.phase) && !gameState.committed[player - 1];
 }
 
 function cancelImmobilizedPlans(player) {
@@ -272,7 +293,7 @@ function useLuckyCard(player, cardId, target) {
         if (!holder) return 'You need a capital Tower, King, or Queen to receive stolen resources.';
         let total = 0;
         getResourceBearingUnits().forEach(({ unit, piece }) => {
-            if (piece.player === player || piece.player < 1 || piece.player > 4) return;
+            if (piece.player === player || piece.player < 1 || piece.player > PLAYERS.length) return;
             const store = getUnitResourceStore(unit);
             const amount = Math.max(0, Number(store?.[target]) || 0);
             if (!amount) return;
@@ -285,7 +306,7 @@ function useLuckyCard(player, cardId, target) {
         const resource = RESOURCE_TYPES.find(entry => entry.key === target);
         logAction(`Player ${player} used General Taxes and stole ${total} ${resource.label} from all other players.`);
     } else if (card.type === 'burglar') {
-        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+        if (!Number.isInteger(target) || target < 1 || target > PLAYERS.length || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
             return 'Choose another active, non-eliminated player.';
         }
@@ -309,8 +330,7 @@ function useLuckyCard(player, cardId, target) {
         refreshResourceTotals();
         logAction(`Player ${player} used Resources Burglar and stole all resources from Player ${target}.`);
     } else if (card.type === 'spy-plans') {
-        if (!gameState.multiplayer) return 'Spyglass is only available in online multiplayer.';
-        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+        if (!Number.isInteger(target) || target < 1 || target > PLAYERS.length || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
             return 'Choose another active, non-eliminated player.';
         }
@@ -331,7 +351,7 @@ function useLuckyCard(player, cardId, target) {
         }
         logAction(`Player ${player} used Spyglass on Player ${target}.`);
     } else if (card.type === 'expose-ambition' || card.type === 'steal-mission-plans') {
-        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+        if (!Number.isInteger(target) || target < 1 || target > PLAYERS.length || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
             return 'Choose another active, non-eliminated player.';
         }
@@ -353,15 +373,15 @@ function useLuckyCard(player, cardId, target) {
         });
         logAction(`Player ${player} used ${LUCKY_CARD_TYPES[card.type].label} on Player ${target}.`);
     } else if (card.type === 'intercept') {
-        if (!gameState.multiplayer || gameState.activePlayers.filter(Boolean).length < 3) {
-            return 'Intercept Messenger requires an online game with at least three players.';
+        if (gameState.activePlayers.filter(Boolean).length < 3) {
+            return 'Intercept Messenger requires at least three players.';
         }
-        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+        if (!Number.isInteger(target) || target < 1 || target > PLAYERS.length || target === player ||
             !gameState.activePlayers[target - 1]) {
             return 'Choose another player in the match.';
         }
     } else if (card.type === 'immobilize') {
-        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+        if (!Number.isInteger(target) || target < 1 || target > PLAYERS.length || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
             return 'Choose another active, non-eliminated player.';
         }
@@ -369,6 +389,29 @@ function useLuckyCard(player, cardId, target) {
             gameState.immobilizedUntilRound[target - 1], gameState.round + 1);
         cancelImmobilizedPlans(target);
         logAction(`Player ${player} used Stop Sign: Player ${target} is immobilized through round ${gameState.immobilizedUntilRound[target - 1]}. Queued movement and siege attacks were cancelled.`);
+    } else if (card.type === 'bishop-invisibility') {
+        const selected = typeof target === 'string'
+            ? getBishopStackTargets(player).find(({ unit }) => unit.id === target)
+            : null;
+        if (!selected) return 'Choose one of your Bishops in a board stack.';
+        selected.piece.contents = getPieceContents(selected.piece).map(unit =>
+            unit.id === selected.unit.id
+                ? { ...unit, invisibleUntilRound: gameState.round + 5 }
+                : unit);
+        logAction(`Player ${player} used Bishop's Veil.`);
+    } else if (card.type === 'watchtower') {
+        const match = typeof target === 'string' && /^(0|[1-9][0-9]*):(0|[1-9][0-9]*)$/.exec(target);
+        const row = match ? Number(match[1]) : -1;
+        const column = match ? Number(match[2]) : -1;
+        if (row < 0 || column < 0 || row >= gameState.boardSize || column >= gameState.boardSize) {
+            return 'Choose a square on the board for the Watchtower.';
+        }
+        gameState.watchtowers = (gameState.watchtowers || [])
+            .filter(watchtower => watchtower.untilRound >= gameState.round);
+        gameState.watchtowers.push({
+            player, row, column, untilRound: gameState.round + 11
+        });
+        logAction(`Player ${player} used Watchtower.`);
     } else if (card.type === 'harvest') {
         reconcileProvinceFood();
         let refilled = 0;
@@ -546,7 +589,7 @@ function useBattleLuckyCard(player, cardId, battleId) {
 function getPlayerUnitCount(player, type) {
     let count = 0;
     const countUnits = units => units.filter(unit =>
-        (unit.originalPlayer || unit.player) === player && getUnitType(unit) === type && !isMercenary(unit)).length;
+        (unit.originalPlayer ?? unit.player) === player && getUnitType(unit) === type && !isMercenary(unit)).length;
     gameState.board.forEach(row => row.forEach(square => getSquarePieces(square).forEach(piece => {
         count += countUnits(getPieceContents(piece));
     })));
@@ -558,7 +601,7 @@ function getPlayerUnitCount(player, type) {
 }
 
 function hasPlayerResources(player, cost) {
-    if (player < 1 || player > 4) return false;
+    if (player < 1 || player > PLAYERS.length) return false;
     const stockpile = gameState.resources?.[player - 1];
     return Boolean(stockpile && Object.entries(cost).every(([resource, amount]) =>
         (Number(stockpile[resource]) || 0) >= amount));
@@ -681,13 +724,13 @@ function canPurchaseResourceAction(player, action, targetId = null, options = {}
 function getPurchaseConditions(player, action, targetId = null, options = {}) {
     const conditions = [];
     const add = (label, eligible) => conditions.push({ label, eligible: Boolean(eligible) });
-    const validPlayer = player >= 1 && player <= 4 && gameState.activePlayers[player - 1] &&
+    const validPlayer = player >= 1 && player <= PLAYERS.length && gameState.activePlayers[player - 1] &&
         !gameState.eliminated[player - 1];
     add('Active player', validPlayer);
     if (!options.ignoreTurn) {
         add('Planning', ['PLANNING', 'COMMITTED'].includes(gameState.phase));
         add('No auction or pending mercenary placement', !isMercenaryActionBlocked(player));
-        if (gameState.multiplayer) add('Plan unlocked', !gameState.committed[player - 1]);
+        add('Plan unlocked', !gameState.committed[player - 1]);
     }
     if (!validPlayer) return conditions;
     if (action === 'pawn' || action === 'horse') {
@@ -804,7 +847,7 @@ function purchaseResourceAction(player, action, targetId = null, options = {}) {
 function renderResourcePurchaseOptions(player) {
     if (!['PLANNING', 'COMMITTED'].includes(gameState.phase)) return '';
     const options = [];
-    if (gameState.multiplayer && gameState.committed[player - 1]) {
+    if (gameState.committed[player - 1]) {
         options.push('<span class="resource-purchase-notice">Unlock your plan to purchase.</span>');
     }
     const add = (action, target, label) => {

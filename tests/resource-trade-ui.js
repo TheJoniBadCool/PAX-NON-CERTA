@@ -38,12 +38,14 @@ const document = {
 };
 const state = {
     turnIndex: 0, phase: 'PLANNING', multiplayer: false,
+    committed: [false, false],
     showResourcesToOthers: true, resources: [{ gold: 3 }, { gold: 2 }]
 };
 const context = vm.createContext({
     document, gameState: state, PLAYERS: [{ name: 'Red' }, { name: 'Blue' }],
     RESOURCE_TYPES: [{ key: 'gold', label: 'Gold', icon: 'G' }],
-    escapeHtml: value => value
+    escapeHtml: value => value,
+    Multiplayer: { isPendingCommit: () => false }
 });
 vm.runInContext(fs.readFileSync('js/status-ui.js', 'utf8'), context);
 const { show, update } = vm.runInContext(

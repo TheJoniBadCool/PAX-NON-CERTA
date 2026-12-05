@@ -1,5 +1,5 @@
 function restorePrisoner(unit) {
-    const restored = { ...unit, player: unit.originalPlayer || unit.player };
+    const restored = { ...unit, player: unit.originalPlayer ?? unit.player };
     delete restored.prisonerOf;
     delete restored.prisonerSinceRound;
     delete restored.originalPlayer;
@@ -80,7 +80,7 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
     gameState.captureRecipient = recipient;
     const pending = [];
     contents.forEach(unit => {
-        const originalPlayer = unit.originalPlayer || unit.player;
+        const originalPlayer = unit.originalPlayer ?? unit.player;
         if (originalPlayer === REBEL_PLAYER_ID && player !== REBEL_PLAYER_ID) {
             logAction(`${getUnitName(unit)} was eliminated instead of being recruited by P${player}.`);
         } else if (originalPlayer === player) {
@@ -107,14 +107,14 @@ function decideCapture(player, captureId, unitId, fate) {
     if (gameState.phase !== 'RESOLVING' || !pending || pending.player !== player ||
         pending.id !== captureId || !['execute', 'keep'].includes(fate)) return false;
     const unit = pending.contents.find(entry => entry.id === unitId);
-    if (!unit || (unit.originalPlayer || unit.player) === REBEL_PLAYER_ID) return false;
+    if (!unit || (unit.originalPlayer ?? unit.player) === REBEL_PLAYER_ID) return false;
     if (fate === 'execute') {
         recordDeadPieces(gameState, [unit]);
         logAction(`P${player} executed captured ${getUnitName(unit)}.`);
     } else {
         const captive = {
             ...restorePrisoner(unit),
-            originalPlayer: unit.originalPlayer || unit.player,
+            originalPlayer: unit.originalPlayer ?? unit.player,
             player,
             prisonerOf: player,
             prisonerSinceRound: gameState.round
@@ -178,7 +178,7 @@ function resolvePrisonerPlans() {
         }
     });
     let count = 0;
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < gameState.plans.length; index++) {
         if (gameState.eliminated[index]) continue;
         const plans = gameState.plans[index];
         const actions = plans.filter(plan => plan.prisonerAction);

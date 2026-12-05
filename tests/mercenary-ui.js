@@ -89,7 +89,7 @@ const state = api.state;
 const lucky = element();
 lucky.id = 'lucky-cards-p1';
 api.renderMercenaryButton(1, false);
-assert.equal(elements.get('mercenaries-p1'), undefined, 'Hotseat never creates a mercenary button');
+assert.equal(elements.get('mercenaries-p1'), undefined, 'Mercenary controls require an active multiplayer match');
 state.multiplayer = true;
 state.board = [[
     { id: 'target', player: 1, type: 'p', contents: [{ id: 'pawn', player: 1, type: 'p' }] },

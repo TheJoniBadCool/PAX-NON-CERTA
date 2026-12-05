@@ -209,8 +209,8 @@ function generateRebelPieces(random, board, boardSize) {
                 player: REBEL_PLAYER_ID,
                 type: 'r',
                 contents: [
-                    createUnit(REBEL_PLAYER_ID, 'r', `${id}::tower`, `${PLAYER_CODES[4]}r${provinceRow * 4 + provinceColumn + 1}`),
-                    createUnit(REBEL_PLAYER_ID, 'p', `${id}::pawn`, `${PLAYER_CODES[4]}p${provinceRow * 4 + provinceColumn + 1}`)
+                    createUnit(REBEL_PLAYER_ID, 'r', `${id}::tower`, `Rr${provinceRow * 4 + provinceColumn + 1}`),
+                    createUnit(REBEL_PLAYER_ID, 'p', `${id}::pawn`, `Rp${provinceRow * 4 + provinceColumn + 1}`)
                 ]
             };
             if (!available.length) {
@@ -351,8 +351,11 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     resourceBalance = gameState.resourceBalance, resourceCapitals = gameState.resourceCapitals,
     customMap = null, startingPosition = 'corner', startingArmy = gameState.startingArmy,
     startingProvinceCount = gameState.startingProvinceCount) {
-    if (!Number.isInteger(startingProvinceCount) || startingProvinceCount < 1 || startingProvinceCount > 4) {
-        throw new Error('Starting provinces must be a whole number from 1 to 4.');
+    const limit = getStartingPlayerLimit(customBoard ? 'custom' : startingPosition, startingProvinceCount);
+    if (activePlayers.length > PLAYERS.length && activePlayers.slice(PLAYERS.length).some(Boolean) ||
+        activePlayers.filter(Boolean).length > limit ||
+        (!customBoard && startingPosition === 'corner' && activePlayers.slice(4).some(Boolean))) {
+        throw new Error(`This starting position supports at most ${limit} players.`);
     }
     resourceCapitals = resourceMode === '16' || resourceCapitals;
     const random = createSeededRandom(seed);
@@ -367,13 +370,15 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
                 [provinces[i], provinces[j]] = [provinces[j], provinces[i]];
             }
         }
-        for (let p = 0; p < 4; p++) {
+        let nextExtraProvince = activePlayers.filter(Boolean).length;
+        let capitalIndex = 0;
+        for (let p = 0; p < PLAYERS.length; p++) {
             if (activePlayers[p] && startingPosition !== 'agreement') {
                 generatePlayerPieces(p, random, board, boardSize, progressionMode,
-                    startingPosition === 'random' ? provinces[p] : undefined, startingArmy);
+                    startingPosition === 'random' ? provinces[capitalIndex++] : undefined, startingArmy);
             }
         }
-        for (let p = 0; p < 4; p++) {
+        for (let p = 0; p < PLAYERS.length; p++) {
             if (!activePlayers[p] || startingPosition === 'agreement') continue;
             const corner = [0, 3, 15, 12][p];
             const adjacent = [corner + (p < 2 ? 4 : -4),
@@ -381,7 +386,7 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
                 corner + (p < 2 ? 4 : -4) + (p === 0 || p === 3 ? 1 : -1)];
             for (let i = 0; i < startingProvinceCount - 1; i++) {
                 const province = startingPosition === 'random'
-                    ? provinces[4 + p * (startingProvinceCount - 1) + i]
+                    ? provinces[nextExtraProvince++]
                     : adjacent.splice(Math.floor(random() * adjacent.length), 1)[0];
                 generatePlayerPieces(p, random, board, boardSize, progressionMode,
                     province, startingArmy, true);
@@ -455,13 +460,14 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
     gameState.provinceResources = starting.provinceResources;
     gameState.resourceCapitals = starting.resourceCapitals;
     gameState.resources = createResourceStockpiles();
-    gameState.luckyCards = [[], [], [], []];
-    gameState.objectiveIntel = [[], [], [], []];
-    gameState.planningIntel = [[], [], [], []];
+    gameState.luckyCards = Array.from({ length: PLAYERS.length }, () => []);
+    gameState.watchtowers = [];
+    gameState.objectiveIntel = Array.from({ length: PLAYERS.length }, () => []);
+    gameState.planningIntel = Array.from({ length: PLAYERS.length }, () => []);
     gameState.intelPlans = [];
     gameState.nextLuckyCardId = 1;
-    gameState.immobilizedUntilRound = [0, 0, 0, 0];
-    gameState.forceMarch = [[], [], [], []];
+    gameState.immobilizedUntilRound = Array(PLAYERS.length).fill(0);
+    gameState.forceMarch = Array.from({ length: PLAYERS.length }, () => []);
     gameState.provinceRecruitmentUsed = Array(16).fill(false);
     gameState.lastResourceProductionRound = null;
     gameState.eliminated = gameState.activePlayers.map(isSelected => !isSelected);
@@ -494,7 +500,7 @@ function renderMapPreview(container, starting, boardSize) {
                 square.appendChild(marker);
             }
             square.title = `${starting.biomes[r][c]}${piece
-                ? ` · ${getPlayerInfo(piece.player).colorName} ${isTowerPiece(piece) ? 'castle' : 'pawn'}` : ''}`;
+                ? ` · ${piece.player === REBEL_PLAYER_ID ? REBEL_PLAYER.name : `P${piece.player}`} ${isTowerPiece(piece) ? 'castle' : 'pawn'}` : ''}`;
             renderProvinceResource(square, r, c, starting.provinceResources, boardSize,
                 starting.biomes);
             container.appendChild(square);
@@ -506,7 +512,7 @@ function createEmptySetupBoard(boardSize = gameState.boardSize) {
     return Array(boardSize).fill(null).map(() => Array(boardSize).fill(null));
 }
 
-function getCustomSetupPieceCount(playerIndex) {
-    return gameState.customSetupBoard.flat().filter(piece => piece && piece.player === playerIndex + 1)
+function getCustomSetupPieceCount(player) {
+    return gameState.customSetupBoard.flat().filter(piece => piece && piece.player === player)
         .reduce((count, piece) => count + getPieceContents(piece).length, 0);
 }

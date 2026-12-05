@@ -11,11 +11,31 @@ function getSavedSetups() {
             localStorage.getItem(LEGACY_SAVED_SETUP_STORAGE_KEY);
         if (!stored) return [];
         const parsed = JSON.parse(stored);
-        return Array.isArray(parsed) ? parsed : [];
+        return Array.isArray(parsed) ? parsed.map(normalizeSavedSetup) : [];
     } catch (error) {
         console.error('Unable to read saved setups.', error);
         return [];
     }
+}
+
+function normalizeSavedSetup(setup) {
+    if (!setup || !Array.isArray(setup.activePlayers) || setup.activePlayers.length !== 4) return setup;
+    const migrated = cloneSetupBoard(setup);
+    migrated.activePlayers = [...migrated.activePlayers, ...Array(PLAYERS.length - 4).fill(false)];
+    for (const board of [migrated.board, migrated.map?.board]) {
+        if (!Array.isArray(board)) continue;
+        board.forEach(row => {
+            if (!Array.isArray(row)) return;
+            row.forEach(piece => {
+                if (!piece || piece.player !== 5) return;
+                piece.player = REBEL_PLAYER_ID;
+                if (Array.isArray(piece.contents)) piece.contents.forEach(unit => {
+                    if (unit && unit.player === 5) unit.player = REBEL_PLAYER_ID;
+                });
+            });
+        });
+    }
+    return migrated;
 }
 
 function setSavedSetups(setups) {
@@ -42,7 +62,8 @@ function escapeHtml(value) {
 }
 
 function isValidSavedSetup(setup) {
-    if (!setup || !Array.isArray(setup.activePlayers) || setup.activePlayers.length !== 4 ||
+    if (!setup || !Array.isArray(setup.activePlayers) ||
+        ![4, PLAYERS.length].includes(setup.activePlayers.length) ||
         !Array.isArray(setup.board) || !BOARD_SIZES.includes(setup.board.length) ||
         setup.board.some(row => !Array.isArray(row) || row.length !== setup.board.length) ||
         setup.activePlayers.filter(Boolean).length < 2) {
@@ -50,7 +71,9 @@ function isValidSavedSetup(setup) {
     }
     if (setup.map && !isValidCustomMap(setup.map, setup.board.length)) return false;
     const pieces = setup.board.flat().filter(Boolean);
-    if (pieces.some(piece => ![1, 2, 3, 4, ...(setup.sandbox === true ? [5] : [])].includes(piece.player) ||
+    if (pieces.some(piece => !(Number.isInteger(piece.player) &&
+        (piece.player >= 1 && piece.player <= PLAYERS.length ||
+            setup.sandbox === true && piece.player === REBEL_PLAYER_ID)) ||
         (piece.player !== REBEL_PLAYER_ID && !setup.activePlayers[piece.player - 1]) ||
         !Array.isArray(piece.contents) || piece.contents.length === 0 ||
         piece.contents.some(unit => !unit || unit.player !== piece.player ||

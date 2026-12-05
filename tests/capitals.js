@@ -40,6 +40,11 @@ const { state } = api;
 context.renderPlayerDiplomacy = () => {};
 context.updateRoundDisplay = () => {};
 context.activePlayerNameEl = element();
+context.Multiplayer = {
+    getBadge: () => ({ text: '', ready: false, hidden: true }),
+    isPendingCommit: () => false,
+    refreshControls() {}
+};
 const tower = (player, id) => ({
     id: `${id}-piece`,
     player,
@@ -82,6 +87,7 @@ assert.equal(state.horde[0], false);
 
 state.activePlayers = [true, true, false, false];
 state.horde = [true, false, false, false];
+state.multiplayer = true;
 api.updatePlayerCards();
 assert(!elements.get('horde-p1').classList.contains('hidden'),
     'Hordes must be displayed in the player panel');
@@ -94,14 +100,13 @@ assert(elements.get('horde-p2').classList.contains('hidden'),
 state.phase = 'PLANNING';
 state.turnIndex = 0;
 api.updatePlayerCards();
-assert(elements.get('badge-p1').classList.contains('hidden'), 'Hotseat planning badge occupies no space');
-assert(elements.get('badge-p2').classList.contains('hidden'), 'Hotseat hidden badge occupies no space');
+assert(elements.get('badge-p1').classList.contains('hidden'), 'Empty online badges occupy no space');
+assert(elements.get('badge-p2').classList.contains('hidden'), 'Hidden online badges occupy no space');
 state.eliminated[1] = true;
 api.updatePlayerCards();
 assert(!elements.get('badge-p2').classList.contains('hidden'), 'Elimination remains visible');
 assert.equal(elements.get('badge-p2').innerText, 'ELIMINATED');
 state.eliminated[1] = false;
-state.multiplayer = true;
 context.Multiplayer = {
     getBadge: i => i === 0
         ? { text: '', ready: false, hidden: true }
@@ -113,8 +118,5 @@ api.updatePlayerCards();
 assert(elements.get('badge-p1').classList.contains('hidden'), 'Online planning badge occupies no space');
 assert(!elements.get('badge-p2').classList.contains('hidden'), 'Online locked status remains visible');
 assert.equal(elements.get('badge-p2').innerText, 'Locked in ✔');
-state.multiplayer = false;
-api.updatePlayerCards();
-assert(elements.get('badge-p2').classList.contains('hidden'), 'Badges hide again when status changes');
 
 console.log('Capital and horde checks passed');

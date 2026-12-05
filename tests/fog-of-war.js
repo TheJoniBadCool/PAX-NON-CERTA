@@ -114,9 +114,7 @@ assert(!smallVisibility[2][2] && smallVisibility[15][15],
 state.phase = 'RESOLVING';
 state.board[4][4] = null;
 state.board[5][5].player = 2;
-assert(api.getFogVisibility()[2][2], 'Hotseat resolution combines Small sight from active players');
-state.multiplayer = true;
-assert(!api.getFogVisibility()[2][2], 'Multiplayer resolution retains only the local Small sight');
+assert(!api.getFogVisibility()[2][2], 'Resolution uses only the local player’s Small sight');
 
 reset();
 state.fogSight = 'large';
@@ -278,14 +276,12 @@ state.board[15][15] = piece(2, 'r');
 state.board[14][13] = piece(2, 'n');
 assert.equal(api.getVisiblePiece(14, 13), null);
 state.turnIndex = 1;
-assert.equal(api.getVisiblePiece(14, 13), state.board[14][13], 'Hotseat switches sight with the player');
+assert.equal(api.getVisiblePiece(14, 13), state.board[14][13], 'Each multiplayer seat uses its own sight');
 state.turnIndex = 0;
 state.phase = 'RESOLVING';
-assert.equal(api.getVisiblePiece(14, 13), state.board[14][13],
-    'Hotseat resolution combines active players fog sight');
+assert.equal(api.getVisiblePiece(14, 13), null,
+    'Resolution uses only the local player fog sight');
 assert.equal(api.getVisiblePiece(14, 13, 1), null, 'Explicit viewer requests remain private');
-state.multiplayer = true;
-assert.equal(api.getVisiblePiece(14, 13), null, 'Multiplayer resolution never combines sight');
 state.phase = 'COMMITTED';
 assert.equal(api.getVisiblePiece(14, 13), null, 'Committing does not reveal other players');
 state.turnIndex = 1;

@@ -147,7 +147,7 @@ function getBattleLuckyCardOptions(group) {
         terrain === 'hill' ? 'highground-ward' : null;
     const options = [];
     group.candidates.filter(hasBattleCombatant).forEach(candidate => {
-        getBattleCandidatePlayers(candidate).filter(player => player >= 1 && player <= 4)
+        getBattleCandidatePlayers(candidate).filter(player => player >= 1 && player <= PLAYERS.length)
             .forEach(player => options.push({ player, cardType: 'inspiring-speech' }));
     });
     if (!cardType) return options;

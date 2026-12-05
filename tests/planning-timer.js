@@ -66,9 +66,19 @@ const api = vm.runInContext(`({
 })`, context);
 const state = api.state;
 const timer = api.timer;
-const enabled = getElement('planning-timer-enabled');
-const duration = getElement('planning-time');
-const unit = getElement('planning-time-unit');
+let expirations = 0;
+context.Multiplayer.expirePlanning = () => {
+    expirations++;
+    state.phase = 'COMMITTED';
+    timer.stop();
+};
+context.Multiplayer.toggleCommit = () => {
+    state.phase = 'COMMITTED';
+    timer.stop();
+};
+const enabled = getElement('mp-planning-timer-enabled');
+const duration = getElement('mp-planning-time');
+const unit = getElement('mp-planning-time-unit');
 
 assert.equal(state.planningTimeSeconds, 40, 'Timers default to 40 seconds');
 assert.equal(timer.readSettings(), 0);
@@ -84,10 +94,9 @@ unit.value = 'minutes';
 assert.equal(timer.readSettings(), 120);
 unit.value = 'seconds';
 assert.equal(timer.readSettings(), 2);
-getElement('mp-planning-timer-enabled').checked = true;
-getElement('mp-planning-time').value = '30';
-getElement('mp-planning-time-unit').value = 'seconds';
-assert.equal(timer.readSettings('mp-'), 30, 'The online lobby has independent timer settings');
+duration.value = '30';
+unit.value = 'seconds';
+assert.equal(timer.readSettings(), 30, 'The multiplayer lobby timer settings are used by default');
 
 state.planningTimeSeconds = 2;
 api.startNewGame([true, false, true, false]);
@@ -103,30 +112,21 @@ assert.equal(api.canEditPlans(), true);
 now++;
 assert.equal(api.canEditPlans(), false, 'Editing stops at the deadline, even before the callback');
 timer.refresh();
-assert.equal(state.turnIndex, 2, 'Expiry skips inactive players and advances to the next player');
-assert.equal(state.phase, 'TRANSITION');
+assert.equal(state.turnIndex, 0, 'Resolution does not advance a local turn index');
+assert.equal(state.phase, 'COMMITTED');
 assert.equal(state.plans[0][0].pieceId, 'queued', 'Queued plans are preserved');
-assert.equal(state.planningDeadline, null, 'No time is spent during hotseat handoff');
+assert.equal(state.planningDeadline, null);
 assert.equal(timers.size, 0);
+assert.equal(expirations, 1);
 now += 100000;
 timer.refresh();
-assert.equal(state.turnIndex, 2);
-getElement('btn-privacy-ready').handlers.click();
-assert.equal(state.planningDeadline, now + 2000, 'Ready starts a fresh full limit');
+assert.equal(expirations, 1, 'Expired planning is handled only once');
+api.startNewGame([true, true, false, false]);
+assert.equal(state.planningDeadline, now + 2000, 'A new multiplayer round starts a fresh timer');
 getElement('btn-finish-plan').handlers.click();
-assert.equal(api.resolutions(), 1, 'Manual commitment still works with an empty plan');
+assert.equal(state.phase, 'COMMITTED', 'Manual commitment delegates to the multiplayer room');
 assert.equal(state.planningDeadline, null);
 assert.equal(timers.size, 0, 'Manual commitment cancels the pending expiry callback');
-
-api.startNewGame([true, true, false, false]);
-now += 2000;
-timer.refresh();
-getElement('btn-privacy-ready').handlers.click();
-now += 2000;
-timer.refresh();
-assert.equal(api.resolutions(), 2, 'The last player automatically commits an empty plan and resolves');
-timer.refresh();
-assert.equal(api.resolutions(), 2, 'Repeated callbacks do not commit twice');
 
 api.startNewGame([true, true, false, false], null, 16, null, null, 'agreement');
 assert.equal(state.planningDeadline, null, 'Province selection is untimed');
@@ -136,7 +136,7 @@ api.startNewGame([true, true, false, false]);
 assert.equal(state.planningDeadline, null);
 assert.equal(timers.size, 0, 'Disabled timers leave existing untimed behavior unchanged');
 
-console.log('Planning timer settings, hotseat expiry, handoff, and lifecycle checks passed.');
+console.log('Multiplayer planning timer settings and lifecycle checks passed.');
 
 const html = fs.readFileSync('PaxNonCerta.html', 'utf8');
 assert.match(html, /id="round-clock-status"[^>]*>[^<]*<\/span>\s*<span id="planning-countdown"/,

@@ -15,7 +15,7 @@ function getPathUnits(path, player) {
 }
 
 function pathUnitSignature(units) {
-    return units.map(unit => `${unit.id}:${unit.type}:${unit.prisonerOf || 0}`).sort().join('|');
+    return units.map(unit => `${unit.id}:${unit.type}:${unit.prisonerOf === 0 ? 'rebel' : unit.prisonerOf || 0}`).sort().join('|');
 }
 
 function pathNeedsRest(units, round) {

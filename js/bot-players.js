@@ -5,7 +5,7 @@ const BotPlayers = (() => {
     const isTower = piece => piece.contents.some(unit => unit.type === 'r');
     const friendly = (view, player) => player === view.player || view.diplomacy.some(pair =>
         pair.status === 'allied' && pair.players.includes(view.player - 1) && pair.players.includes(player - 1));
-    const combat = piece => piece.contents.filter(unit => !unit.prisonerOf && unit.type !== 'r');
+    const combat = piece => piece.contents.filter(unit => unit.prisonerOf == null && unit.type !== 'r');
     const pieces = view => view.board.flatMap((row, r) => row.flatMap((square, c) =>
         square.map(piece => ({ piece, square: [r, c] }))));
     const province = (view, square) =>
@@ -40,7 +40,7 @@ const BotPlayers = (() => {
     const threats = (view, square, locations, radius = 2) => locations.filter(({ piece, square: other }) =>
         !friendly(view, piece.player) && !isTower(piece) && combat(piece).length &&
         distance(square, other) <= radius);
-    const banned = (view, target) => target <= 4 && (view.objectives.some(objective =>
+    const banned = (view, target) => target >= 1 && target <= PLAYERS.length && (view.objectives.some(objective =>
         objective.kind === 'pacifist' && !objective.attackedPlayer) ||
         missions(view).some(mission => ['no-attack-player', 'avoid-player'].includes(mission.kind) &&
             mission.targetPlayer === target));
@@ -68,7 +68,7 @@ const BotPlayers = (() => {
             mission.units?.some(unit => ownIds.has(unit.id)) || mission.all;
         const castles = locations.filter(({ piece }) => isTower(piece));
         const scout = (player, weight, mission = null) => {
-            if (!army.contents.some(unit => unit.type === 'b' && !unit.prisonerOf) ||
+            if (!army.contents.some(unit => unit.type === 'b' && unit.prisonerOf == null) ||
                 friendly(view, player) || banned(view, player)) return;
             locations.filter(({ piece }) => piece.player === player && piece.inspectable === false)
                 .forEach(({ square }) => {
@@ -106,14 +106,14 @@ const BotPlayers = (() => {
                 });
             }
             if (['raid', 'raid-three', 'raid-count'].includes(mission.kind) &&
-                army.contents.some(unit => !unit.prisonerOf && ['p', 'n'].includes(unit.type)) &&
+                army.contents.some(unit => unit.prisonerOf == null && ['p', 'n'].includes(unit.type)) &&
                 view.provinceOwners[mission.province] === mission.targetPlayer &&
                 !friendly(view, mission.targetPlayer)) addMission(mission.square, 35);
             if (mission.kind === 'capture-castle' && !banned(view, mission.targetPlayer) &&
-                army.contents.some(unit => unit.type === 'p' && !unit.prisonerOf)) addMission(mission.square, 35);
+                army.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null)) addMission(mission.square, 35);
             if (['hold-unit-group-castle', 'hold-unit-type-castle', 'hold-castle'].includes(mission.kind) &&
                 (mission.targetTypes?.some(type => army.contents.some(unit => unit.type === type)) ||
-                    army.contents.some(unit => unit.type === mission.targetType && !unit.prisonerOf) ||
+                    army.contents.some(unit => unit.type === mission.targetType && unit.prisonerOf == null) ||
                     ownMission(mission))) {
                 castles.filter(({ piece }) => piece.player === view.player &&
                     piece.contents.some(unit => unit.castleId === mission.castleId))
@@ -142,17 +142,17 @@ const BotPlayers = (() => {
             }
             if (mission.kind === 'keep-enemies-out') {
                 locations.filter(({ piece, square }) => !friendly(view, piece.player) &&
-                    piece.player <= 4 && view.provinceOwners[province(view, square)] === view.player)
+                    piece.player >= 1 && piece.player <= PLAYERS.length && view.provinceOwners[province(view, square)] === view.player)
                     .forEach(entry => addMission(entry.square, 42));
             }
         }
         for (const { piece, square } of castles) {
             if (piece.player === view.player || friendly(view, piece.player) || banned(view, piece.player)) continue;
-            if (!army.contents.some(unit => unit.type === 'p' && !unit.prisonerOf)) continue;
+            if (!army.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null)) continue;
             if (missions(view).some(mission => mission.kind === 'no-siege-castle' &&
                 (distance(square, mission.square) === 0 ||
                     piece.contents.some(unit => unit.castleId === mission.castleId)))) continue;
-            let weight = piece.player === 5 ? 22 : 14;
+            let weight = piece.player === REBEL_PLAYER_ID ? 22 : 14;
             if (view.objectives.some(objective => objective.kind === 'expansionist' ||
                 objective.kind === 'homewrecker' && objective.targetPlayer === piece.player)) weight += 8;
             const resource = view.provinceResources?.[province(view, square)];
@@ -165,7 +165,7 @@ const BotPlayers = (() => {
         for (const { piece, square } of locations) {
             if (piece.player !== view.player || piece.id === army.id) continue;
             const criticalCastle = isTower(piece) && (piece.contents.some(unit =>
-                !unit.prisonerOf && ['k', 'q'].includes(unit.type)) ||
+                unit.prisonerOf == null && ['k', 'q'].includes(unit.type)) ||
                 view.objectives.some(objective =>
                     objective.kind === 'defendor' && !objective.castleLost ||
                     objective.kind === 'capital-loss-penalty' && !objective.completed &&
@@ -173,7 +173,7 @@ const BotPlayers = (() => {
                 missions(view).some(mission => mission.kind === 'protect-castle' &&
                     piece.contents.some(unit => unit.castleId === mission.castleId)));
             const vulnerableRoyal = !isTower(piece) && piece.contents.some(unit =>
-                !unit.prisonerOf && ['k', 'q'].includes(unit.type));
+                unit.prisonerOf == null && ['k', 'q'].includes(unit.type));
             if (!criticalCastle && !vulnerableRoyal) continue;
             const danger = threats(view, square, locations, 3);
             if (!danger.length) continue;
@@ -181,7 +181,7 @@ const BotPlayers = (() => {
             danger.filter(entry => !banned(view, entry.piece.player))
                 .forEach(entry => add(entry.square, 32));
         }
-        if (army.contents.some(unit => !unit.prisonerOf && ['p', 'n'].includes(unit.type))) {
+        if (army.contents.some(unit => unit.prisonerOf == null && ['p', 'n'].includes(unit.type))) {
             for (const site of view.resourceSites || []) {
                 const owner = view.provinceOwners[site.province];
                 if (owner && friendly(view, owner)) continue;
@@ -201,7 +201,7 @@ const BotPlayers = (() => {
             const visible = locations.filter(({ piece }) => !friendly(view, piece.player) &&
                 !banned(view, piece.player) && (royals.length || piece.player === objective.targetPlayer) &&
                 piece.contents.some(unit =>
-                    targetsRoyal(unit) && (!unit.prisonerOf || unit.prisonerOf !== view.player)));
+                    targetsRoyal(unit) && (unit.prisonerOf == null || unit.prisonerOf !== view.player)));
             visible
                 .forEach(entry => add(entry.square, 32));
             if (!visible.length && royals.some(royal => !locations.some(({ piece }) =>
@@ -255,7 +255,7 @@ const BotPlayers = (() => {
             unitMatches(piece, mission.targetUnit?.id))) return null;
         const enemies = threats(view, square, locations, 2);
         if (!enemies.length) return null;
-        const resting = piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf);
+        const resting = piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf != null);
         const forced = view.round % 2 === 0 && resting && view.forceMarch.some(token =>
             token.pieceId === piece.id && !token.used);
         if (view.round % 2 === 0 && resting && !forced) return null;
@@ -312,14 +312,14 @@ const BotPlayers = (() => {
                 const joining = existingSiege.attackers.filter(entry => entry.player === view.player)
                     .flatMap(entry => view.board[entry.sourceSquare[0]][entry.sourceSquare[1]]
                         .filter(other => other.id === entry.pieceId &&
-                            other.contents.some(unit => unit.type === 'p' && !unit.prisonerOf) &&
+                            other.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null) &&
                             !other.contents.some(unit => protectedUnit(view, unit))));
                 const coordinated = { ...piece, contents: joining.flatMap(other => other.contents) };
                 const canAssault = !view.immobilized && attacker.timer === 0 && tower &&
                     !friendly(view, tower.player) &&
                     (tower.inspectable !== false || existingSiege.towerTimer <= -2) &&
                     attackProbability(view, coordinated, tower, existingSiege.towerSquare) >= 0.55 &&
-                    piece.contents.some(unit => unit.type === 'p' && !unit.prisonerOf);
+                    piece.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null);
                 if (cancel || canAssault) orders.push({
                     pieceId: piece.id, from: square, to: cancel ? square : existingSiege.towerSquare,
                     pieceType: piece.type, contents: piece.contents,
@@ -356,7 +356,7 @@ const BotPlayers = (() => {
                 }
                 continue;
             }
-            let units = piece.contents.filter(unit => unit.type !== 'r' && !unit.prisonerOf);
+            let units = piece.contents.filter(unit => unit.type !== 'r' && unit.prisonerOf == null);
             if (!units.length) continue;
             const heldUnits = new Set();
             for (const mission of missions(view)) {
@@ -422,8 +422,8 @@ const BotPlayers = (() => {
             }
             const tower = isTower(piece);
             if (!heldUnits.size && !tower && view.round % 2 === 0 && !personalMove &&
-                piece.contents.some(unit => unit.type === 'p' && !unit.prisonerOf) &&
-                !piece.contents.some(unit => !unit.prisonerOf && ['k', 'q'].includes(unit.type)) &&
+                piece.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null) &&
+                !piece.contents.some(unit => unit.prisonerOf == null && ['k', 'q'].includes(unit.type)) &&
                 !piece.contents.some(unit => protectedUnit(view, unit)) &&
                 siegeBudget.food >= 1 && siegeBudget.wood >= 1) {
                 const reachable = routes(view, square, reserved);
@@ -462,7 +462,7 @@ const BotPlayers = (() => {
                     if (mission.kind === 'hold-castle') {
                         mission.units?.forEach(unit => retained.add(unit.id));
                     } else if (['hold-unit-group-castle', 'hold-unit-type-castle'].includes(mission.kind)) {
-                        const eligible = piece.contents.filter(unit => !unit.prisonerOf && unit.type !== 'r' &&
+                        const eligible = piece.contents.filter(unit => unit.prisonerOf == null && unit.type !== 'r' &&
                             (mission.kind === 'hold-unit-group-castle'
                                 ? mission.targetTypes.includes(unit.type) : unit.type === mission.targetType));
                         const keeper = eligible.find(unit => retained.has(unit.id)) ||
@@ -485,7 +485,7 @@ const BotPlayers = (() => {
                             !piece.contents.some(tower => tower.castleId === mission.castleId));
                 });
                 const defendCastle = piece.contents.some(unit =>
-                    ['k', 'q'].includes(unit.type) && !unit.prisonerOf || protectedUnit(view, unit)) ||
+                    ['k', 'q'].includes(unit.type) && unit.prisonerOf == null || protectedUnit(view, unit)) ||
                     missions(view).some(mission => mission.kind === 'protect-castle' &&
                         piece.contents.some(unit => unit.castleId === mission.castleId)) ||
                     view.objectives.some(objective =>
@@ -495,7 +495,7 @@ const BotPlayers = (() => {
                 if (defendCastle && threats(view, square, locations, 2).length) continue;
                 if (!units.length) continue;
             } else if (piece.contents.some(unit => protectedUnit(view, unit) ||
-                !unit.prisonerOf && ['k', 'q'].includes(unit.type))) {
+                unit.prisonerOf == null && ['k', 'q'].includes(unit.type))) {
                 if (!heldUnits.size && threats(view, square, locations, 2).length) {
                     const escape = protectiveMove(view, piece, square, locations, reserved, reservedPieces);
                     if (escape) {
@@ -507,7 +507,7 @@ const BotPlayers = (() => {
                     continue;
                 }
                 if (piece.contents.some(unit => protectedUnit(view, unit))) {
-                    if (piece.contents.some(unit => unit.prisonerOf && protectedUnit(view, unit))) continue;
+                    if (piece.contents.some(unit => unit.prisonerOf != null && protectedUnit(view, unit))) continue;
                     units = units.filter(unit => !protectedUnit(view, unit));
                     splitting = true;
                 }
@@ -525,7 +525,7 @@ const BotPlayers = (() => {
             }
             let forceMarch = !splitting && view.forceMarch.some(token => token.pieceId === piece.id && !token.used);
             if (view.round % 2 === 0 && !forceMarch) {
-                if (!splitting && piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf)) {
+                if (!splitting && piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf != null)) {
                     splitting = true;
                 }
                 if (splitting) units = units.filter(unit => unit.type !== 'p');
@@ -583,7 +583,7 @@ const BotPlayers = (() => {
                     { ...army, contents: movingUnits }, target, choice.step) < 0.55) continue;
                 const order = { pieceId: piece.id, from: square, to: choice.step,
                     pieceType: piece.type, contents: separate ? movingUnits : army.contents };
-                if (!separate && forceMarch && piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf)) {
+                if (!separate && forceMarch && piece.contents.some(unit => unit.type === 'p' || unit.prisonerOf != null)) {
                     order.forceMarch = true;
                 }
                 if (separate) Object.assign(order, {
@@ -624,7 +624,7 @@ const BotPlayers = (() => {
             const removed = new Set(selected.filter(entry =>
                 entry.prisonerAction && entry.pieceId === order.pieceId).map(entry => entry.unitId));
             if (!source.contents.some(unit => !removed.has(unit.id) &&
-                (unit.type === 'p' || unit.prisonerOf))) delete order.forceMarch;
+                (unit.type === 'p' || unit.prisonerOf != null))) delete order.forceMarch;
         }
         return selected;
     }
@@ -686,7 +686,7 @@ const BotPlayers = (() => {
     function keepEnemiesOutThreat(view, other) {
         return missions(view).some(mission => mission.kind === 'keep-enemies-out') &&
             pieces(view).some(({ piece, square }) => piece.player === other &&
-                piece.contents.some(unit => !unit.prisonerOf) &&
+                piece.contents.some(unit => unit.prisonerOf == null) &&
                 view.provinceOwners[province(view, square)] === view.player);
     }
 
@@ -825,7 +825,7 @@ const BotPlayers = (() => {
         const before = chance(group);
         const improvement = chance(altered) - before;
         const units = group.candidates.filter(own).flatMap(candidate => candidate.contents || []);
-        const important = units.some(unit => !unit.prisonerOf &&
+        const important = units.some(unit => unit.prisonerOf == null &&
             (['k', 'q'].includes(unit.type) || protectedUnit(view, unit)));
         return improvement >= 0.025 && (important || units.length >= 4 || before >= 0.25 && before <= 0.8);
     }
@@ -862,7 +862,7 @@ const BotPlayers = (() => {
         const reserve = view.objectives.some(objective => objective.kind === 'richest') ? 10 : 3;
         const locations = pieces(view);
         const danger = locations.some(({ piece, square }) => piece.player === view.player &&
-            (isTower(piece) || piece.contents.some(unit => !unit.prisonerOf && ['k', 'q'].includes(unit.type))) &&
+            (isTower(piece) || piece.contents.some(unit => unit.prisonerOf == null && ['k', 'q'].includes(unit.type))) &&
             threats(view, square, locations, 2).length);
         const strategic = view.objectives.some(objective => objective.kind === 'army') ||
             missions(view).some(mission => company?.type === 'p'

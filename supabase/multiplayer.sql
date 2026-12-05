@@ -91,7 +91,7 @@ begin
     update public.pax_connections set closed = true
     where room_code = p_code and guest_id = auth.uid() and not closed;
     if (select count(*) from public.pax_connections
-        where room_code = p_code and not closed and guest_seen >= now() - interval '45 seconds') >= 8 then
+        where room_code = p_code and not closed and guest_seen >= now() - interval '45 seconds') >= 15 then
         raise exception 'Too many room connections';
     end if;
     insert into public.pax_connections(room_code, guest_id) values (p_code, auth.uid())

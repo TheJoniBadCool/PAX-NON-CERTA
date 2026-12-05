@@ -7,8 +7,8 @@ function getOwnedCapitalTowers(player) {
 }
 
 function initializeCapitals(random = Math.random) {
-    gameState.capitalTowerIds = Array(4).fill(null);
-    gameState.horde = Array(4).fill(false);
+    gameState.capitalTowerIds = Array(PLAYERS.length).fill(null);
+    gameState.horde = Array(PLAYERS.length).fill(false);
     gameState.activePlayers.forEach((active, index) => {
         if (!active) return;
         const towers = getOwnedCapitalTowers(index + 1);
@@ -23,8 +23,8 @@ function initializeCapitals(random = Math.random) {
 }
 
 function reconcileCapitals(random = Math.random) {
-    gameState.capitalTowerIds ||= [null, null, null, null];
-    gameState.horde ||= [false, false, false, false];
+    gameState.capitalTowerIds ||= Array(PLAYERS.length).fill(null);
+    gameState.horde ||= Array(PLAYERS.length).fill(false);
     gameState.activePlayers.forEach((active, index) => {
         if (!active) {
             gameState.capitalTowerIds[index] = null;
@@ -45,7 +45,7 @@ function reconcileCapitals(random = Math.random) {
 }
 
 function isCapitalTower(piece) {
-    if (!piece || piece.player < 1 || piece.player > 4) return false;
+    if (!piece || piece.player < 1 || piece.player > PLAYERS.length) return false;
     const capitalId = gameState.capitalTowerIds[piece.player - 1];
     return Boolean(capitalId && getPieceContents(piece).some(unit =>
         unit.id === capitalId && getUnitType(unit) === 'r' && !isPrisoner(unit)));

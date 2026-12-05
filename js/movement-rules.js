@@ -29,7 +29,7 @@ function canMoveWholePiece(piece, plans = gameState.plans[piece.player - 1],
 }
 
 function canMoveHeldUnit(unit, plans = gameState.plans.flat()) {
-    return !isPlayerImmobilized(unit.prisonerOf || unit.player) &&
+    return !isPlayerImmobilized(unit.prisonerOf ?? unit.player) &&
         !plans.some(plan => plan.prisonerAction && plan.unitId === unit.id) &&
         (!isPawnRestTurn() || (getUnitType(unit) !== 'p' && !isPrisoner(unit)));
 }

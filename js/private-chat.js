@@ -5,8 +5,8 @@ const PrivateChat = (() => {
     const messages = $('private-chat-messages');
     const error = $('private-chat-error');
     let active = null;
-    let conversations = [[], [], [], []];
-    let unread = [false, false, false, false];
+    let conversations = Array.from({ length: PLAYERS.length }, () => []);
+    let unread = Array(PLAYERS.length).fill(false);
     let intercepted = [];
     let interceptUnread = false;
     let generation = 0;
@@ -14,7 +14,7 @@ const PrivateChat = (() => {
 
     function renderButtons() {
         const state = gameState.multiplayer ? Multiplayer.getPrivateChatState() : null;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < PLAYERS.length; i++) {
             const button = $(`private-chat-p${i + 1}`);
             const visible = !!state && state.started && i !== state.myIndex &&
                 !!state.roster[i] && !state.roster[i].bot;
@@ -77,8 +77,8 @@ const PrivateChat = (() => {
     function reset() {
         generation++;
         active = null;
-        conversations = [[], [], [], []];
-        unread = [false, false, false, false];
+        conversations = Array.from({ length: PLAYERS.length }, () => []);
+        unread = Array(PLAYERS.length).fill(false);
         intercepted = [];
         interceptUnread = false;
         input.value = '';
@@ -111,7 +111,7 @@ const PrivateChat = (() => {
         renderButtons();
         renderMessages();
     });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < PLAYERS.length; i++) {
         $(`private-chat-p${i + 1}`).addEventListener('click', () => open(i));
     }
     $('private-chat-close').addEventListener('click', close);

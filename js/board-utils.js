@@ -1,6 +1,5 @@
 function coordsToNotation(r, c) {
-    const files = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P'];
-    return `${files[c]}${gameState.boardSize - r}`;
+    return `${String.fromCharCode(65 + c)}${gameState.boardSize - r}`;
 }
 
 function getBiome(r, c) {
@@ -16,12 +15,8 @@ function getFogVisibility(viewer = null) {
     const visible = Array.from({ length: size }, () =>
         Array(size).fill(gameState.phase === 'GAME_OVER'));
     if (gameState.phase === 'GAME_OVER') return visible;
-    const baseViewers = viewer !== null ? [viewer] :
-        !gameState.multiplayer && gameState.phase === 'RESOLVING'
-            ? gameState.activePlayers.flatMap((active, index) =>
-                active && !gameState.eliminated[index] ? [index + 1] : [])
-            : [gameState.turnIndex + 1];
-    const viewers = [1, 2, 3, 4].filter(player =>
+    const baseViewers = viewer !== null ? [viewer] : [gameState.turnIndex + 1];
+    const viewers = PLAYERS.map(player => player.id).filter(player =>
         baseViewers.some(other => arePlayersFriendly(player, other)));
     const owners = getProvinceOwners(gameState.board);
     const visibleProvinces = owners.map((_, province) => owners.some((other, index) =>
@@ -54,6 +49,14 @@ function getFogVisibility(viewer = null) {
             }
         }
     }));
+    gameState.watchtowers?.forEach(watchtower => {
+        if (!viewers.includes(watchtower.player) || watchtower.untilRound < gameState.round) return;
+        for (let r = Math.max(0, watchtower.row - 2); r <= Math.min(size - 1, watchtower.row + 2); r++) {
+            for (let c = Math.max(0, watchtower.column - 2); c <= Math.min(size - 1, watchtower.column + 2); c++) {
+                visible[r][c] = true;
+            }
+        }
+    });
     return visible;
 }
 
@@ -75,12 +78,18 @@ function hasNearbyBishop(r, c, player, maxDistance = 2) {
     return false;
 }
 
+function isPieceInvisible(piece) {
+    return getCombatContents(piece).some(unit => getUnitType(unit) === 'b' &&
+        unit.invisibleUntilRound >= gameState.round);
+}
+
 function isConcealedPiece(piece, r, c, viewer = null, visibility = getFogVisibility(viewer)) {
     const player = viewer ?? gameState.turnIndex + 1;
-    return Boolean(piece && !arePlayersFriendly(piece.player, viewer ?? gameState.turnIndex + 1) &&
-        gameState.phase !== 'GAME_OVER' &&
-        (!visibility[r][c] || (piece.player !== REBEL_PLAYER_ID && getBiome(r, c) === 'forest' &&
-            !hasNearbyBishop(r, c, player, 1))));
+    if (!piece || arePlayersFriendly(piece.player, viewer ?? gameState.turnIndex + 1) ||
+        gameState.phase === 'GAME_OVER') return false;
+    return isPieceInvisible(piece) || !visibility[r][c] ||
+        (piece.player !== REBEL_PLAYER_ID && getBiome(r, c) === 'forest' &&
+            !hasNearbyBishop(r, c, player, 1));
 }
 
 function getVisiblePiece(r, c, viewer = null, visibility = getFogVisibility(viewer)) {
@@ -93,6 +102,7 @@ function getVisiblePiece(r, c, viewer = null, visibility = getFogVisibility(view
 function getVisiblePieces(r, c, viewer = null, visibility = getFogVisibility(viewer)) {
     return getPiecesAt(r, c).flatMap(piece => {
         if (!isConcealedPiece(piece, r, c, viewer, visibility)) return [piece];
+        if (isPieceInvisible(piece)) return [];
         return isTowerPiece(piece) ? [{
             ...piece, type: 'r', contents: getPieceContents(piece).filter(unit => getUnitType(unit) === 'r')
         }] : [];
@@ -330,6 +340,7 @@ function renderProvinceResource(square, r, c, resources, size, biomes = gameStat
             }
             marker.showResourcePopup = () => showResourcePopup(sites, marker, interactive);
             marker.onclick = event => {
+                if (document.getElementById('board')?.classList.contains('placing-watchtower')) return;
                 event.stopPropagation();
                 if (!interactive || event.detail === 0) marker.showResourcePopup();
             };
@@ -385,7 +396,7 @@ function getUnitResourceStore(unit, create = false) {
 function refreshResourceTotals() {
     const totals = createResourceStockpiles();
     getResourceBearingUnits().forEach(({ unit, piece }) => {
-        if (piece.player < 1 || piece.player > 4) return;
+        if (piece.player < 1 || piece.player > PLAYERS.length) return;
         const stockpile = getUnitResourceStore(unit);
         if (!stockpile) return;
         RESOURCE_TYPES.forEach(resource => {
@@ -397,7 +408,7 @@ function refreshResourceTotals() {
 }
 
 function getResourceHolderForPlayer(player, additionalUnits = []) {
-    if (player < 1 || player > 4) return null;
+    if (player < 1 || player > PLAYERS.length) return null;
     const units = [...getResourceBearingUnits(player), ...additionalUnits.filter(entry =>
         entry.piece?.player === player && !isPrisoner(entry.unit) &&
         ['r', 'k', 'q'].includes(getUnitType(entry.unit)))];
@@ -416,7 +427,7 @@ function transferStoredUnitResources(recipientPlayers, unit, additionalUnits = [
     const source = getUnitResourceStore(unit);
     if (!source || !RESOURCE_TYPES.some(resource => (Number(source[resource.key]) || 0) > 0)) return false;
     const players = [...new Set(recipientPlayers)]
-        .filter(player => player >= 1 && player <= 4)
+        .filter(player => player >= 1 && player <= PLAYERS.length)
         .sort((a, b) => a - b);
     if (!players.length) return false;
     const holders = players.map(player => {

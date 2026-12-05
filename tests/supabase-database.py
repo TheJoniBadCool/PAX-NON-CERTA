@@ -30,6 +30,9 @@ def main():
                 """)
                 for user in (HOST, GUEST, OTHER, FOURTH):
                     db.execute("insert into auth.users values (%s)", (user,))
+                guests = [f"00000000-0000-0000-0000-{number:012d}" for number in range(10, 26)]
+                for user in guests:
+                    db.execute("insert into auth.users values (%s)", (user,))
                 migration = Path("supabase/multiplayer.sql").read_text()
                 db.execute(migration)
                 db.execute(Path("supabase/private-messaging.sql").read_text())
@@ -207,6 +210,24 @@ def main():
                 assert db.execute("select count(*) from public.pax_turns").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.pax_messages").fetchone()[0] == 0
                 assert db.execute("select count(*) from public.pax_private_messages").fetchone()[0] == 0
+                for room in ("KKKKK", "MMMMM"):
+                    if room == "MMMMM":
+                        db.execute("reset role")
+                        db.execute(Path("supabase/16-player-connections.sql").read_text())
+                        db.execute("set role authenticated")
+                    acting_as(HOST)
+                    db.execute("select public.pax_create_room(%s)", (room,))
+                    for user in guests[:15]:
+                        acting_as(user)
+                        db.execute("select public.pax_connect(%s)", (room,))
+                    acting_as(guests[15])
+                    try:
+                        db.execute("select public.pax_connect(%s)", (room,))
+                        raise AssertionError("A room must reject a sixteenth guest")
+                    except psycopg.errors.RaiseException as error:
+                        assert "Too many room connections" in str(error)
+                    acting_as(HOST)
+                    db.execute("select public.pax_close_room(%s)", (room,))
             print("Supabase database tests passed")
         finally:
             server.cleanup()

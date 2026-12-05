@@ -26,7 +26,7 @@ function getMercenaryTargets(player) {
 }
 
 function canEmployMercenary(player, company, extraGold = 0) {
-    return Boolean(company && Number.isInteger(player) && player >= 1 && player <= 4 &&
+    return Boolean(company && Number.isInteger(player) && player >= 1 && player <= PLAYERS.length &&
         gameState.activePlayers[player - 1] && !gameState.eliminated[player - 1] &&
         !gameState.mercenaryContracts.some(contract => contract.player === player && contract.pendingPlacement) &&
         getMercenaryTargets(player).length && hasPlayerResources(player, getMercenaryCost(company, extraGold)));
@@ -98,7 +98,7 @@ function advanceMercenaryAuction(now = Date.now()) {
 function applyMercenaryAuctionAction(player, id, action, now = Date.now(), bidGold = null) {
     advanceMercenaryAuction(now);
     const auction = gameState.mercenaryAuction;
-    if (!auction || auction.id !== id || !Number.isInteger(player) || player < 1 || player > 4) {
+    if (!auction || auction.id !== id || !Number.isInteger(player) || player < 1 || player > PLAYERS.length) {
         return 'This mercenary auction is no longer available.';
     }
     const company = MERCENARY_COMPANIES.find(entry => entry.id === auction.companyId);

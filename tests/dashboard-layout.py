@@ -3,6 +3,7 @@
 
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 
 
 class DashboardParser(HTMLParser):
@@ -45,6 +46,15 @@ def by_id(name):
 
 
 dashboard = by_class("board-dashboard")
+assert "hidden" not in by_id("main-menu-modal")["attrs"].get("class", "").split()
+assert not any(node["attrs"].get("id") == "btn-menu-hotseat" for node in parser.nodes)
+for removed_modal in ("player-selection-modal", "privacy-modal", "alliance-review-modal"):
+    assert not any(node["attrs"].get("id") == removed_modal for node in parser.nodes)
+html_ids = {node["attrs"]["id"] for node in parser.nodes if "id" in node["attrs"]}
+multiplayer_source = Path("js/multiplayer.js").read_text()
+for element_id in re.findall(r"\$\('([^']+)'\)\.addEventListener", multiplayer_source):
+    assert element_id in html_ids, f"Multiplayer wiring references missing element {element_id}"
+by_id("btn-menu-multiplayer")
 top = by_class("board-top-controls")
 board = by_class("board-wrapper")
 cards = by_class("player-cards")
@@ -64,9 +74,9 @@ controls = by_class("plan-controls")
 assert controls["parent"] is actions
 assert [by_id(name)["parent"] for name in ("round-clock-status", "planning-countdown", "btn-finish-plan", "btn-clear-plan")] == [controls] * 4
 assert [node["attrs"]["id"] for node in parser.nodes if node["parent"] is cards] == [
-    "card-p1", "card-p2", "card-p3", "card-p4"
+    f"card-p{player}" for player in range(1, 17)
 ]
-for player in range(1, 5):
+for player in range(1, 17):
     shop = by_id(f"resource-purchases-p{player}")
     group = shop["parent"]
     assert group["attrs"].get("class") == "player-purchase-actions"

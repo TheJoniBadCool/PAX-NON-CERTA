@@ -20,7 +20,7 @@ function fixture() {
             { id: 'king', type: 'k' }
         ]
     };
-    const rebel = { id: 'rebel', player: 5, type: 'r', contents: [
+    const rebel = { id: 'rebel', player: 0, type: 'r', contents: [
         { id: 'rebel-tower', type: 'r', castleId: 'rebel-tower', gate: [0, -1] }
     ] };
     board[1][1] = [tower];
@@ -694,11 +694,11 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         contents: [{ id: 'pawn-a', type: 'p' }] }];
     state.board[4][1] = [{ id: 'army-b', player: 1, type: 'p',
         contents: [{ id: 'pawn-b', type: 'p' }] }];
-    state.board[4][2] = [{ id: 'second-tower', player: 5, type: 'r',
+    state.board[4][2] = [{ id: 'second-tower', player: 0, type: 'r',
         contents: [{ id: 'second', type: 'r', gate: [0, -1] }] }];
     state.resources[0] = { food: 1, wood: 1 };
     const orders = bots.plan(state).filter(order =>
-        state.board[order.to[0]][order.to[1]].some(piece => piece.type === 'r' && piece.player === 5));
+        state.board[order.to[0]][order.to[1]].some(piece => piece.type === 'r' && piece.player === 0));
     assert.equal(orders.length, 1, 'Multiple siege starts reserve the available food and wood');
 }
 {

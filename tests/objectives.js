@@ -41,6 +41,7 @@ const context = vm.createContext({
     document, window: { addEventListener() {} }, console, Math: Object.create(Math),
     setTimeout(fn) { fn(); }, clearTimeout() {}, requestAnimationFrame() {},
     bindBoardInteractions() {}, renderBoard() {}, renderBattleCandidates() {}, renderBattleRolls() {},
+    renderBattleLuckyCards() {},
     renderCaptureChoices() {},
     renderCustomSetupBoard() {}, renderCustomSetupPlayers() {},
     renderAllSavedSetups() {}, renderSavedSetups() {}, logAction() {}, logRoundHeader() {},
@@ -49,6 +50,8 @@ const context = vm.createContext({
         isPendingCommit: () => false,
         getBadge() { return { text: 'Planning', ready: false }; },
         refreshControls() {}, broadcastResolutionStart() {},
+        confirmSetup() { context.setupConfirmed = true; },
+        async advanceInterceptRound() {},
         beginNextRound() { context.nextRound = true; },
         onGameOver() { context.gameOver = true; }
     }
@@ -73,9 +76,9 @@ const api = vm.runInContext(`({
     recordPacifistAttack, recordPacifistBattle,
     getMissionTargetSquares, getMissionLabel, resolveResourceProduction, registerSiegeStarts,
     beginCaptureChoices, decideCapture, restorePrisoner,
-    confirmCustomSetup, showCustomSetup, generateCustomMapPreview, getHotseatMapSignature, isValidSavedSetup,
-    showPrivacyOverlay, queueUnmergePlan, players: PLAYERS,
-    updateCapitalResourceOption, getCustomMapSignature, ensureCustomMap, refreshCustomMapPreview,
+    confirmCustomSetup, showCustomSetup, generateCustomMapPreview, isValidSavedSetup,
+    queueUnmergePlan, players: PLAYERS,
+    getCustomMapSignature, ensureCustomMap, refreshCustomMapPreview,
     getUnitResourceStore, refreshResourceTotals, reconcileProvinceFood, resolveProvinceFood, useLuckyCard,
     editCustomSquare, placeCustomPiece, isValidCustomMap,
     getCustomMap: () => customMapPreview?.starting
@@ -422,77 +425,15 @@ async function run() {
         console.log('Mission generation checks passed');
         return;
     }
-    context.Math.random = () => 0.5;
-    document.getElementById('map-preview').innerHTML = 'old preview';
-    document.getElementById('btn-random-seed').handlers.click();
-    assert.equal(document.getElementById('map-seed').value, '2147483648');
-    assert.equal(document.getElementById('map-preview').innerHTML, '');
-    assert.equal(document.getElementById('btn-start-selected-game').disabled, true);
-    assert.match(document.getElementById('map-preview-status').innerText, /Settings changed/);
     delete context.Math.random;
-    const resourceSelector = document.getElementById('resource-mode');
-    const balanceSelector = document.getElementById('resource-balance');
-    balanceSelector.value = 'off';
-    resourceSelector.value = '8';
-    const smallerSignature = api.getHotseatMapSignature('same-seed');
-    resourceSelector.value = '12';
-    assert.notEqual(api.getHotseatMapSignature('same-seed'), smallerSignature,
-        'Changing resource mode invalidates the hotseat map preview');
-    const unbalancedSignature = api.getHotseatMapSignature('same-seed');
-    balanceSelector.value = 'allow-empty';
-    assert.notEqual(api.getHotseatMapSignature('same-seed'), unbalancedSignature,
-        'Changing resource balance invalidates the hotseat map preview');
-    const capitals = document.getElementById('resource-capitals');
-    const noCapitalsSignature = api.getHotseatMapSignature('same-seed');
-    capitals.checked = true;
-    assert.notEqual(api.getHotseatMapSignature('same-seed'), noCapitalsSignature,
-        'Changing capital eligibility invalidates the hotseat preview');
-    document.getElementById('victory-points').value = '31';
-    document.getElementById('defeat-points').value = '-13';
+    document.getElementById('mp-resource-mode').value = '8';
+    document.getElementById('mp-resource-balance').value = 'off';
+    document.getElementById('mp-resource-capitals').checked = false;
+    document.getElementById('mp-fog-sight').value = 'small';
+    document.getElementById('mp-map-seed').value = 'same-seed';
     api.showCustomSetup([true, true, false, false], setup());
-    assert.equal(state.victoryPoints, 31, 'Saved hotseat setup uses the selected victory threshold');
-    assert.equal(state.defeatPoints, -13, 'Saved hotseat setup uses the selected defeat threshold');
-    document.getElementById('victory-points').value = '24';
-    document.getElementById('defeat-points').value = '-24';
-    assert.equal(state.resourceCapitals, true);
-    assert.equal(document.getElementById('custom-resource-capitals').checked, true);
-    const customCapitalsSignature = api.getCustomMapSignature('same-seed');
-    document.getElementById('custom-resource-capitals').handlers.change({ target: { checked: false } });
-    document.getElementById('custom-resource-capitals').checked = false;
-    assert.equal(state.resourceCapitals, false);
-    assert.equal(capitals.checked, false);
-    assert.notEqual(api.getCustomMapSignature('same-seed'), customCapitalsSignature,
-        'Changing capital eligibility invalidates the custom preview');
-    for (const prefix of ['', 'custom-']) {
-        const mode = document.getElementById(`${prefix}resource-mode`);
-        const input = document.getElementById(`${prefix}resource-capitals`);
-        mode.value = '16';
-        api.updateCapitalResourceOption(prefix);
-        assert.equal(input.checked, true);
-        assert.equal(input.disabled, true);
-        mode.value = '12';
-        api.updateCapitalResourceOption(prefix);
-        assert.equal(input.disabled, false);
-        input.checked = false;
-    }
-    assert.equal(state.resourceMode, '12',
-        'Opening custom placement from a saved setup uses the selected resource mode');
-    assert.equal(state.resourceBalance, 'allow-empty');
-    document.getElementById('custom-resource-balance').handlers.change({ target: { value: 'require-all' } });
-    document.getElementById('custom-map-seed').value = 'impossible';
-    api.generateCustomMapPreview();
-    assert.match(document.getElementById('custom-map-preview-status').innerText,
-        /Cannot place a resource in every quadrant/);
-    assert.equal(document.getElementById('btn-confirm-custom-setup').disabled, false,
-        'A failed generator must not prevent starting a manually painted sandbox');
-    document.getElementById('custom-resource-balance').handlers.change({ target: { value: 'tiered' } });
-    assert.equal(state.resourceBalance, 'tiered');
-    assert.equal(balanceSelector.value, 'tiered');
-    document.getElementById('custom-resource-balance').handlers.change({ target: { value: 'off' } });
-    assert.equal(state.resourceBalance, 'off');
-    assert.equal(balanceSelector.value, 'off');
-    resourceSelector.value = '8';
-    state.resourceMode = '8';
+    assert.equal(state.resourceMode, '8', 'Custom placement inherits the lobby resource mode');
+    assert.equal(state.resourceBalance, 'off', 'Custom placement inherits the lobby resource balance');
     const generatedKinds = new Set();
     const generatedCounts = new Set();
     const generatedPoints = new Set();
@@ -587,7 +528,7 @@ async function run() {
     api.recordPacifistBattle({ type: 'TARGET', candidates: [attacker, { ...pacifistDefender, isStationary: false }] });
     api.recordPacifistBattle({ type: 'SWAP', candidates: [attacker, pacifistDefender] });
     api.recordPacifistBattle({ type: 'SALLY', candidates: [attacker, pacifistDefender] });
-    api.recordPacifistAttack(1, 5);
+    api.recordPacifistAttack(1, 0);
     state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'allied';
     api.recordPacifistAttack(1, 2);
     state.diplomacy.find(pair => pair.players.includes(0) && pair.players.includes(1)).status = 'war';
@@ -707,7 +648,7 @@ async function run() {
     api.reconcileProvinceFood();
     state.provinceFood[0] = 1;
     api.resolveProvinceFood(4);
-    assert.equal(state.board[0][0].player, 5);
+    assert.equal(state.board[0][0].player, 0);
     assert(state.objectives[0][0].castleLost, 'Scheduled starvation records the loss');
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0);
@@ -1077,6 +1018,7 @@ async function run() {
     state.customSetupBoard = setup();
     state.customSetupBoard[4][9] = null;
     api.confirmCustomSetup();
+    assert.equal(context.setupConfirmed, true, 'Custom setup confirmation is sent to the multiplayer host');
     assert.equal(state.phase, 'PLANNING', 'Sandbox matches may start without required objective units');
     assert(state.objectives.flat().every(objective => objective.kind !== 'death' || objective.unitId),
         'Missing sandbox units must not create invalid death objectives');
@@ -1086,9 +1028,9 @@ async function run() {
 
     for (const size of [12, 16]) {
         state.boardSize = size;
-        document.getElementById('fog-sight').value = 'small';
+        document.getElementById('mp-fog-sight').value = 'small';
         api.showCustomSetup([true, true, false, false]);
-        assert.equal(state.fogSight, 'small', 'Custom setup uses the selected Hotseat sight');
+        assert.equal(state.fogSight, 'small', 'Custom setup uses the lobby sight setting');
         document.getElementById('custom-map-seed').value = 'sandbox-persistence';
         api.generateCustomMapPreview();
         const mapBefore = JSON.stringify(api.getCustomMap().biomes);
@@ -1097,7 +1039,6 @@ async function run() {
         context.Multiplayer.isEditingSetup = () => true;
         document.getElementById('btn-custom-random-seed').handlers.click();
         assert.equal(document.getElementById('custom-map-seed').value, '1073741824');
-        assert.equal(document.getElementById('map-seed').value, '1073741824');
         assert.equal(document.getElementById('mp-map-seed').value, '1073741824');
         assert.equal(JSON.stringify(api.getCustomMap().biomes), mapBefore);
         assert.equal(JSON.stringify(api.getCustomMap().provinceResources), resourcesBefore);
@@ -1133,8 +1074,12 @@ async function run() {
             'Painting the same resource updates its individual probability');
         assert(api.isValidCustomMap(api.getCustomMap(), size));
         const expectedMap = JSON.parse(JSON.stringify(api.getCustomMap()));
+        const customSeed = document.getElementById('custom-map-seed').value;
+        context.setupConfirmed = false;
         api.confirmCustomSetup();
-        assert.equal(state.fogSight, 'small', 'Starting a custom game preserves the selected Hotseat sight');
+        assert.equal(context.setupConfirmed, true, 'The multiplayer host receives confirmed sandbox placement');
+        api.startNewGame([true, true, false, false], state.customSetupBoard, size, customSeed, expectedMap);
+        assert.equal(state.fogSight, 'small', 'Starting a custom game preserves the selected lobby sight');
         assert.equal(JSON.stringify(state.biomes), JSON.stringify(expectedMap.biomes));
         assert.equal(JSON.stringify(state.provinceResources), JSON.stringify(expectedMap.provinceResources));
         assert.equal(state.board[0][0].contents.filter(unit => unit.type === 'k').length, 2);
@@ -1208,15 +1153,10 @@ async function run() {
     api.renderObjectives();
     document.getElementById('completed-goals').open = true;
     assert(document.getElementById('completed-missions-list').innerHTML.includes('Attack Blue'));
-    api.showPrivacyOverlay();
-    assert(document.getElementById('objectives-panel').classList.contains('hidden'));
-    assert.equal(document.getElementById('objectives-list').innerHTML, '');
-    assert.equal(document.getElementById('completed-missions-list').innerHTML, '');
-    assert.equal(document.getElementById('completed-goals').open, false);
     state.phase = 'RESOLVING';
     api.renderObjectives();
-    assert.equal(document.getElementById('objectives-list').innerHTML, '');
-    state.multiplayer = true;
+    assert(document.getElementById('objectives-list').innerHTML.includes('Richest:'),
+        'The local multiplayer player keeps their objectives visible during resolution');
     state.turnIndex = 1;
     api.renderObjectives();
     assert(document.getElementById('objectives-score').innerText.includes('Win: 20 | Defeat: -20'));
@@ -1345,8 +1285,9 @@ async function run() {
         };
     }));
     await api.resolveAllMoves();
-    assert.equal(state.scores[0], -4, 'A failed retreat re-entry scores its deaths immediately');
-    assert.equal(state.scores[1], 3);
+    assert.equal(state.scores[0], 0, 'A blocked retreat re-entry does not score a death');
+    assert.equal(state.retreating[0].length, 1, 'A retreat waits for an available re-entry square');
+    assert.equal(state.scores[1], 0);
 
     start();
     state.eliminated[1] = true;
@@ -1355,8 +1296,8 @@ async function run() {
     assert.equal(state.scores[0], 4);
 
     start();
-    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: 19 }];
-    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -19 }];
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', targetPlayer: 2, points: 19 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', targetPlayer: 1, points: -19 }];
     await api.resolveAllMoves();
     assert.notEqual(state.phase, 'GAME_OVER', 'Nineteen points must not win');
     assert(!state.eliminated[1], 'Minus nineteen must not defeat a player');
@@ -1367,7 +1308,7 @@ async function run() {
     state.board.flat().filter(piece => piece && piece.player === 2 && piece.type === 'r')
         .forEach(piece => changeCastleOwner(piece.contents[0].castleId, 1));
     state.objectives[0] = [{ kind: 'defeat', targetPlayer: 2, points: 20 }];
-    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -20 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', targetPlayer: 1, points: -20 }];
     state.multiplayer = true;
     await api.resolveAllMoves();
     assert(state.eliminated[1], 'A -20 player is defeated');
@@ -1385,8 +1326,8 @@ async function run() {
     assert.equal(document.getElementById('gameover-title').innerText, 'Red & Blue Win!');
 
     start();
-    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: -20 }];
-    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -21 }];
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', targetPlayer: 2, points: -20 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', targetPlayer: 1, points: -21 }];
     await api.resolveAllMoves();
     assert.equal(state.phase, 'GAME_OVER');
     assert.equal(document.getElementById('gameover-title').innerText, 'Draw!');
@@ -1398,8 +1339,8 @@ async function run() {
     start();
     state.victoryPoints = 24;
     state.defeatPoints = -24;
-    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: 23 }];
-    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -23 }];
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', targetPlayer: 2, points: 23 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', targetPlayer: 1, points: -23 }];
     let thresholdResult = api.resolveObjectiveRound();
     assert.equal(thresholdResult.winners.length, 0);
     assert(!state.eliminated[1], 'Default defeat threshold is not reached at -23');
@@ -1412,8 +1353,8 @@ async function run() {
     start();
     state.victoryPoints = 7;
     state.defeatPoints = -11;
-    state.objectives[0] = [{ kind: 'death', unitId: 'missing', points: 6 }];
-    state.objectives[1] = [{ kind: 'death', unitId: 'missing', points: -10 }];
+    state.objectives[0] = [{ kind: 'death', unitId: 'missing', targetPlayer: 2, points: 6 }];
+    state.objectives[1] = [{ kind: 'death', unitId: 'missing', targetPlayer: 1, points: -10 }];
     thresholdResult = api.resolveObjectiveRound();
     assert.equal(thresholdResult.winners.length, 0);
     assert(!state.eliminated[1]);
@@ -2022,7 +1963,7 @@ async function run() {
     assert.equal(state.scores[0], 2, 'A mission success contributes to the actual end-of-round score');
 
     start();
-    state.objectives = [[{ kind: 'death', unitId: 'missing', points: -18 }], [], [], []];
+    state.objectives = [[{ kind: 'death', unitId: 'missing', targetPlayer: 2, points: -18 }], [], [], []];
     setBatch(0, [mission('attack-player', { targetPlayer: 2 })]);
     state.round = 12;
     await api.resolveAllMoves();
@@ -2030,7 +1971,7 @@ async function run() {
     assert(state.eliminated[0], 'Batch expiration can eliminate a player in the same round');
     assert.equal(state.missionBatches[0].startRound, 1, 'Eliminated players receive no new missions');
 
-    state.multiplayer = false;
+    state.multiplayer = true;
     api.startNewGame([true, true, false, false], setup());
     assert.equal(state.missionBatches[0].startRound, 1, 'The first mission batch is available at game start');
     assert.equal(state.missionBatches[0].missions.length, 3);

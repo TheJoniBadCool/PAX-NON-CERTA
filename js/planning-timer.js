@@ -2,7 +2,7 @@ const PlanningTimer = (() => {
     let timeout = null;
     let clockOffset = 0;
 
-    function readSettings(prefix = '') {
+    function readSettings(prefix = 'mp-') {
         const enabled = document.getElementById(`${prefix}planning-timer-enabled`).checked;
         if (!enabled) return 0;
         const input = document.getElementById(`${prefix}planning-time`);
@@ -12,7 +12,7 @@ const PlanningTimer = (() => {
     }
 
     function currentTime() {
-        return gameState.multiplayer && gameState.mercenaryAuction
+        return gameState.mercenaryAuction
             ? gameState.mercenaryAuction.startedAt : Date.now() + clockOffset;
     }
 
@@ -32,13 +32,9 @@ const PlanningTimer = (() => {
         if (!active) return;
         const seconds = Math.max(0, Math.ceil((gameState.planningDeadline - currentTime()) / 1000));
         display.innerText = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-        if (gameState.multiplayer && gameState.mercenaryAuction) return;
+        if (gameState.mercenaryAuction) return;
         if (expired()) {
-            if (gameState.multiplayer) {
-                Multiplayer.expirePlanning();
-            } else {
-                commitCurrentPlans();
-            }
+            Multiplayer.expirePlanning();
             return;
         }
         timeout = setTimeout(refresh, 100);
@@ -63,12 +59,10 @@ const PlanningTimer = (() => {
     return { readSettings, expired, refresh, start, stop };
 })();
 
-['', 'mp-'].forEach(prefix => {
-    const enabled = document.getElementById(`${prefix}planning-timer-enabled`);
-    const update = () => {
-        document.getElementById(`${prefix}planning-time`).disabled = !enabled.checked;
-        document.getElementById(`${prefix}planning-time-unit`).disabled = !enabled.checked;
-    };
-    enabled.addEventListener('change', update);
-    update();
-});
+const timerEnabled = document.getElementById('mp-planning-timer-enabled');
+const updateTimerSettings = () => {
+    document.getElementById('mp-planning-time').disabled = !timerEnabled.checked;
+    document.getElementById('mp-planning-time-unit').disabled = !timerEnabled.checked;
+};
+timerEnabled.addEventListener('change', updateTimerSettings);
+updateTimerSettings();

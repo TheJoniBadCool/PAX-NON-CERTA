@@ -3,19 +3,21 @@
 // the host's board, battle window and log.
 const Multiplayer = (() => {
     const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const ICONS = ['🔴', '🔵', '🟢', '🟡'];
+    const ICONS = Array(PLAYERS.length).fill('●');
     const SYNC_DELAY_MS = 20;
 
     const m = {
-        role: null,          // 'host' | 'client' | null (hotseat)
+        role: null,          // 'host' | 'client' | null
         peer: null,
         conn: null,          // client -> host connection
-        slots: [null, null, null, null], // host only: { name, token, conn, connected }
-        roster: [null, null, null, null], // what the UI shows: { name, connected } | null
+        slots: Array(PLAYERS.length).fill(null), // host only: { name, token, conn, connected }
+        roster: Array(PLAYERS.length).fill(null), // what the UI shows: { name, connected } | null
         code: '',
         name: '',
         myIndex: 0,
         count: 2,
+        setupMode: 'agreement',
+        startingProvinceCount: 1,
         boardSize: 12,
         mapSeed: '',
         mapPreviewSignature: null,
@@ -36,7 +38,7 @@ const Multiplayer = (() => {
         mercenaryTimer: null,
         interceptUntilRound: 0,
         runningBots: false,
-        botPrepared: [null, null, null, null]
+        botPrepared: Array(PLAYERS.length).fill(null)
     };
 
     const $ = id => document.getElementById(id);
@@ -90,7 +92,7 @@ const Multiplayer = (() => {
         const seedInput = $('mp-map-seed');
         const seed = seedInput.value.trim() || createRandomMapSeed();
         seedInput.value = seed;
-        const activePlayers = [0, 1, 2, 3].map(index => index < m.count);
+        const activePlayers = PLAYERS.map((_, index) => index < m.count);
         const progression = document.querySelector('input[name="mp-progression"]:checked').value;
         let starting;
         try {
@@ -138,8 +140,8 @@ const Multiplayer = (() => {
     }
 
     function hideAllModals() {
-        [mainMenuModal, mpModal, gameOverModal, playerSelectionModal, customSetupModal, playerNamesModal,
-            $('starting-position-modal'), $('alliance-review-modal'), $('allied-spoils-modal')]
+        [mainMenuModal, mpModal, gameOverModal, $('custom-setup-modal'), playerNamesModal,
+            $('starting-position-modal'), $('allied-spoils-modal')]
             .forEach(modal => modal.classList.add('hidden'));
     }
 
@@ -169,14 +171,14 @@ const Multiplayer = (() => {
         $('mp-room-code').innerText = m.code;
         const rosterEl = $('mp-roster');
         rosterEl.innerHTML = '';
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < PLAYERS.length; i++) {
             const entry = m.roster[i];
             const row = document.createElement('div');
             row.className = 'mp-roster-row';
             row.style.borderColor = PLAYERS[i].color;
             const label = document.createElement('span');
             label.style.color = PLAYERS[i].color;
-            label.innerText = `${ICONS[i]} ${PLAYERS[i].colorName}`;
+            label.innerText = `${ICONS[i]} P${i + 1} ${PLAYERS[i].colorName}`;
             const who = document.createElement('span');
             if (i >= m.count) {
                 who.innerText = 'not in this match';
@@ -204,6 +206,31 @@ const Multiplayer = (() => {
                 });
                 row.appendChild(button);
             }
+            if (!m.started && i === m.myIndex && i < m.count && entry && !entry.bot) {
+                const picker = document.createElement('div');
+                picker.className = 'player-color-picker';
+                picker.setAttribute('role', 'group');
+                picker.setAttribute('aria-label', 'Choose your player color');
+                PLAYER_COLORS.forEach((color, colorIndex) => {
+                    const owner = PLAYERS.findIndex(player => player.color === color);
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'player-color-option';
+                    button.style.backgroundColor = color;
+                    button.title = `${PLAYER_COLOR_NAMES[colorIndex]} (${color})`;
+                    button.setAttribute('aria-label', button.title);
+                    button.setAttribute('aria-pressed', String(PLAYERS[i].color === color));
+                    button.disabled = owner !== i && owner < m.count &&
+                        Boolean(m.roster[owner] && !m.roster[owner].bot);
+                    button.addEventListener('click', () => {
+                        if (isHost()) changePlayerColor(i, color);
+                        else if (!m.conn?.open) toast('Reconnect to the host before changing your color.');
+                        else send(m.conn, { type: 'color', color });
+                    });
+                    picker.appendChild(button);
+                });
+                row.appendChild(picker);
+            }
             rosterEl.appendChild(row);
         }
         $('mp-host-options').classList.toggle('hidden', !isHost());
@@ -211,6 +238,11 @@ const Multiplayer = (() => {
         if (isHost()) {
             updateCapitalResourceOption('mp-');
             $('mp-count').value = String(m.count);
+            const maxPlayers = getStartingPlayerLimit($('mp-setup-mode').value,
+                Number($('mp-starting-province-count').value));
+            Array.from($('mp-count').options || []).forEach(option => {
+                option.disabled = Number(option.value) > maxPlayers;
+            });
             $('mp-board-size').value = String(m.boardSize);
             $('mp-custom-options').classList.toggle('hidden', $('mp-setup-mode').value !== 'custom');
             $('mp-setup-status').innerText = m.setupBoard
@@ -230,8 +262,21 @@ const Multiplayer = (() => {
         }
     }
 
+    function changePlayerColor(index, color) {
+        const error = m.started ? 'Colors cannot be changed after the game starts.' :
+            choosePlayerColor(index, color, m.roster, m.count);
+        if (error) {
+            if (index === m.myIndex) toast(error);
+            else send(m.slots[index]?.conn, { type: 'notice', text: error });
+            return;
+        }
+        if (m.editingSetup) renderCustomSetupPlayers();
+        renderLobby();
+        broadcastSync();
+    }
+
     function setupMatchesRoom(activePlayers) {
-        return Array.isArray(activePlayers) && activePlayers.length === 4 &&
+        return Array.isArray(activePlayers) && activePlayers.length === PLAYERS.length &&
             activePlayers.every((selected, index) => selected === (index < m.count));
     }
 
@@ -241,7 +286,7 @@ const Multiplayer = (() => {
         gameState.boardSize = m.boardSize;
         gameState.progressionMode = document.querySelector('input[name="mp-progression"]:checked').value;
         mpModal.classList.add('hidden');
-        showCustomSetup([0, 1, 2, 3].map(i => i < m.count),
+        showCustomSetup(PLAYERS.map((_, i) => i < m.count),
             m.setupBoard ? cloneSetupBoard(m.setupBoard) : null, m.setupMap);
     }
 
@@ -296,7 +341,9 @@ const Multiplayer = (() => {
         peer.on('open', () => {
             m.myIndex = 0;
             m.count = 2;
-            m.slots = [{ name: m.name, token: randomToken(), conn: null, connected: true }, null, null, null];
+            randomizePlayerColors();
+            m.slots = Array(PLAYERS.length).fill(null);
+            m.slots[0] = { name: m.name, token: randomToken(), conn: null, connected: true };
             m.roster = rosterFromSlots();
             showLobby();
         });
@@ -377,6 +424,10 @@ const Multiplayer = (() => {
         }
         const index = conn._slot;
         if (index === undefined || !m.slots[index] || m.slots[index].conn !== conn) return;
+        if (message.type === 'color') {
+            changePlayerColor(index, message.color);
+            return;
+        }
         if (message.type === 'mercenary') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
             handleMercenaryAction(index, message.action, message.companyId, message.auctionId, message.targetId, message.bidGold);
@@ -643,11 +694,20 @@ const Multiplayer = (() => {
     function startMatch() {
         if (!isHost() || m.started) return;
         const thresholds = readScoreThresholds('mp-');
-        if (!thresholds) return;
+        if (!thresholds) {
+            setStatus('Enter valid whole-number victory and defeat scores before starting.', true);
+            return;
+        }
         const planningTime = PlanningTimer.readSettings('mp-');
-        if (planningTime === null) return;
+        if (planningTime === null) {
+            setStatus('Enter a valid planning timer duration before starting.', true);
+            return;
+        }
         const needed = m.roster.slice(0, m.count);
-        if (!needed.every(entry => entry && entry.connected)) return;
+        if (!needed.every(entry => entry && entry.connected)) {
+            setStatus('Wait until every selected player is connected before starting.', true);
+            return;
+        }
         const custom = $('mp-setup-mode').value === 'custom';
         if (custom && !m.setupBoard) {
             editCustomSetup();
@@ -673,26 +733,34 @@ const Multiplayer = (() => {
         Object.assign(gameState, thresholds);
         gameState.planningTimeSeconds = planningTime;
         gameState.autoBattles = $('mp-auto-battles').checked;
-        m.started = true;
-        m.gameId++;
         m.interceptPending = false;
         m.interceptUntilRound = 0;
         gameState.multiplayer = true;
-        if (typeof PrivateChat !== 'undefined') PrivateChat.reset();
-        gameState.committed = [false, false, false, false];
-        startNewGame([0, 1, 2, 3].map(i => i < m.count),
-            custom ? m.setupBoard : null, m.boardSize, m.mapSeed, custom ? m.setupMap : null,
-            $('mp-setup-mode').value, gameState.startingArmy);
-        gameState.turnIndex = m.myIndex;
-        hideAllModals();
-        if (gameState.phase === 'STARTING_POSITION') chooseBotStartingProvinces();
-        renderStartingPositionSelection();
-        btnGameOverRestart.classList.remove('hidden');
-        updatePlayerCards();
-        renderBoard();
-        hintTextEl.innerText = 'Plan your moves, then press Commit Plans. The round resolves when everyone has committed.';
-        syncNow();
-        checkAllCommitted();
+        try {
+            if (typeof PrivateChat !== 'undefined') PrivateChat.reset();
+            gameState.committed = Array(PLAYERS.length).fill(false);
+            startNewGame(PLAYERS.map((_, i) => i < m.count),
+                custom ? m.setupBoard : null, m.boardSize, m.mapSeed, custom ? m.setupMap : null,
+                $('mp-setup-mode').value, gameState.startingArmy);
+            gameState.turnIndex = m.myIndex;
+            m.gameId++;
+            m.started = true;
+            hideAllModals();
+            if (gameState.phase === 'STARTING_POSITION') chooseBotStartingProvinces();
+            renderStartingPositionSelection();
+            btnGameOverRestart.classList.remove('hidden');
+            updatePlayerCards();
+            renderBoard();
+            hintTextEl.innerText = 'Plan your moves, then press Commit Plans. The round resolves when everyone has committed.';
+            syncNow();
+            checkAllCommitted();
+        } catch (error) {
+            m.started = false;
+            gameState.multiplayer = false;
+            console.error('Failed to start multiplayer match:', error);
+            showLobby();
+            setStatus(`Unable to start match: ${error.message || error}`, true);
+        }
     }
 
     function chooseBotStartingProvinces() {
@@ -878,7 +946,7 @@ const Multiplayer = (() => {
         if (m.interceptPending || gameState.mercenaryAuction ||
             gameState.mercenaryContracts?.some(contract => contract.pendingPlacement)) return;
         if (gameState.phase === 'RESOLVING') return;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < PLAYERS.length; i++) {
             if (!gameState.eliminated[i] && !gameState.committed[i]) return;
         }
         if (hasPendingPlayerRequests()) return;
@@ -1144,6 +1212,22 @@ const Multiplayer = (() => {
             if (card.type === 'harvest') {
                 use = view.provinceFood.some((food, province) =>
                     view.provinceFoodOwners[province] === player && food <= 3);
+            } else if (card.type === 'bishop-invisibility') {
+                const targets = getBishopStackTargets(player);
+                const choice = targets.find(({ unit }) =>
+                    (unit.invisibleUntilRound || 0) < view.round) || targets[0];
+                use = Boolean(choice);
+                if (choice) target = choice.unit.id;
+            } else if (card.type === 'watchtower') {
+                const choice = view.board.flatMap((row, r) => row.map((square, c) => ({
+                    r, c, unseen: !view.visibility[r][c],
+                    enemyTerritory: opponents.some(other =>
+                        other.id === view.provinceOwners[Math.floor(r * 4 / view.boardSize) * 4 +
+                            Math.floor(c * 4 / view.boardSize)])
+                }))).filter(square => square.unseen)
+                    .sort((a, b) => Number(b.enemyTerritory) - Number(a.enemyTerritory))[0];
+                use = Boolean(choice);
+                if (choice) target = `${choice.r}:${choice.c}`;
             } else if (['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
                 const value = target => BotPlayers.purchasePriority(view, target.action, target.unit.id);
                 const choice = getFreeUpgradeTargets(player)
@@ -1236,7 +1320,7 @@ const Multiplayer = (() => {
             expirePlanning();
             return;
         }
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < PLAYERS.length; i++) {
             if (!gameState.eliminated[i] && !gameState.committed[i] && m.roster[i] && !m.roster[i].connected) {
                 gameState.plans[i] = [];
                 gameState.committed[i] = true;
@@ -1339,11 +1423,11 @@ const Multiplayer = (() => {
     }
 
     function beginNextRound() {
-        gameState.committed = [false, false, false, false];
+        gameState.committed = Array(PLAYERS.length).fill(false);
         gameState.turnIndex = m.myIndex;
         gameState.lockedPieceIds = new Set();
         gameState.phase = gameState.eliminated[m.myIndex] ? 'COMMITTED' : 'PLANNING';
-        for (let index = 0; index < 4; index++) refreshMovementPaths(index + 1);
+        for (let index = 0; index < PLAYERS.length; index++) refreshMovementPaths(index + 1);
         PlanningTimer.start();
         clearTransientUi();
         hintTextEl.innerText = 'New round! Plan your moves, then press Commit Plans.';
@@ -1370,7 +1454,7 @@ const Multiplayer = (() => {
         renderMercenaryPanel();
         if (typeof PrivateChat !== 'undefined') PrivateChat.reset();
         $('btn-edit-names').classList.add('hidden');
-        gameState.committed = [false, false, false, false];
+        gameState.committed = Array(PLAYERS.length).fill(false);
         m.roster = rosterFromSlots();
         hideAllModals();
         showLobby();
@@ -1387,6 +1471,7 @@ const Multiplayer = (() => {
             gameId: m.gameId,
             you: index,
             roster: m.roster,
+            colors: PLAYERS.map(player => player.color),
             committed: gameState.committed,
             noRender,
             hostNow: Date.now(),
@@ -1416,7 +1501,7 @@ const Multiplayer = (() => {
                     trade.from === index || trade.to === index ? trade :
                         { id: trade.id, from: trade.from, to: trade.to }),
                 sieges: gameState.sieges,
-                retreating: (gameState.retreating || [[], [], [], []]).map(entries => entries.map(entry => ({
+                retreating: (gameState.retreating || Array.from({ length: PLAYERS.length }, () => [])).map(entries => entries.map(entry => ({
                     ...entry, contents: entry.contents.map(stripResourceStore)
                 }))),
                 deadPieces: gameState.deadPieces.map(units => units.map(stripResourceStore)),
@@ -1444,16 +1529,18 @@ const Multiplayer = (() => {
                 resources: gameState.resources.map((resources, i) =>
                     gameState.showResourcesToOthers || i === index ? resources : null),
                 luckyCards: gameState.luckyCards.map((cards, i) => i === index ? cards : []),
-                objectiveIntel: (gameState.objectiveIntel || [[], [], [], []])
+                watchtowers: (gameState.watchtowers || []).filter(watchtower =>
+                    arePlayersFriendly(watchtower.player, index + 1)),
+                objectiveIntel: (gameState.objectiveIntel || Array.from({ length: PLAYERS.length }, () => []))
                     .map((reports, i) => i === index ? reports : []),
                 immobilizedUntilRound: gameState.immobilizedUntilRound,
                 forceMarch: gameState.forceMarch.map((tokens, i) => i === index ? tokens : []),
                 lastResourceProductionRound: gameState.lastResourceProductionRound,
                 objectives: gameState.objectives.map((objectives, i) => i === index ? objectives : []),
                 builderProgress: gameState.builderProgress,
-                missionBatches: (gameState.missionBatches || [null, null, null, null])
+                missionBatches: (gameState.missionBatches || Array(PLAYERS.length).fill(null))
                     .map((batch, i) => i === index ? batch : null),
-                missionPoints: (gameState.missionPoints || [0, 0, 0, 0])
+                missionPoints: (gameState.missionPoints || Array(PLAYERS.length).fill(0))
                     .map((points, i) => i === index ? points : null),
                 scores: gameState.scores,
                 victoryPoints: gameState.victoryPoints,
@@ -1693,6 +1780,7 @@ const Multiplayer = (() => {
         m.roster = message.roster;
         m.count = message.count;
         m.myIndex = message.you;
+        applyPlayerColors(message.colors);
         PLAYERS.forEach((player, index) => {
             const entry = m.roster[index];
             player.name = entry ? cleanName(entry.name, player.colorName) : player.colorName;
@@ -1731,8 +1819,8 @@ const Multiplayer = (() => {
         if (isNewGame && typeof PrivateChat !== 'undefined') PrivateChat.reset();
         if (m.peer && typeof m.peer.scheduleReconcile === 'function') m.peer.scheduleReconcile();
         if (isNewRound) {
-            gameState.plans = [[], [], [], []];
-            if (isNewGame) gameState.movementPaths = [[], [], [], []];
+            gameState.plans = Array.from({ length: PLAYERS.length }, () => []);
+            if (isNewGame) gameState.movementPaths = Array.from({ length: PLAYERS.length }, () => []);
             gameState.lockedPieceIds = new Set();
             clearTransientUi();
         }
@@ -1744,14 +1832,14 @@ const Multiplayer = (() => {
             hillHeld: game.hillHeld,
             eliminated: game.eliminated,
             activePlayers: game.activePlayers,
-            capitalTowerIds: game.capitalTowerIds || [null, null, null, null],
-            horde: game.horde || [false, false, false, false],
+            capitalTowerIds: game.capitalTowerIds || Array(PLAYERS.length).fill(null),
+            horde: game.horde || Array(PLAYERS.length).fill(false),
             round: game.round,
             sieges: game.sieges,
-            retreating: (game.retreating || [[], [], [], []]).map(entries => entries.map(entry => ({
+            retreating: (game.retreating || Array.from({ length: PLAYERS.length }, () => [])).map(entries => entries.map(entry => ({
                 ...entry, contents: entry.contents.map(stripResourceStore)
             }))),
-            deadPieces: (game.deadPieces || [[], [], [], []]).map(units => units.map(stripResourceStore)),
+            deadPieces: (game.deadPieces || Array.from({ length: PLAYERS.length }, () => [])).map(units => units.map(stripResourceStore)),
             nextUnitSequence: game.nextUnitSequence,
             progressionMode: game.progressionMode,
             boardSize: game.boardSize,
@@ -1767,23 +1855,24 @@ const Multiplayer = (() => {
             autoBattles: Boolean(game.autoBattles),
             mercenaryAuction: game.mercenaryAuction || null,
             mercenaryContracts: game.mercenaryContracts || [],
-            mercenaryPlanRevisions: game.mercenaryPlanRevisions || [0, 0, 0, 0],
+            mercenaryPlanRevisions: game.mercenaryPlanRevisions || Array(PLAYERS.length).fill(0),
             provinceResources: game.provinceResources,
             provinceRecruitmentUsed: game.provinceRecruitmentUsed || Array(16).fill(false),
             provinceFood: game.provinceFood || Array(16).fill(null),
             provinceFoodOwners: game.provinceFoodOwners || Array(16).fill(null),
             lastProvinceFoodRound: game.lastProvinceFoodRound ?? null,
             resources: game.resources,
-            luckyCards: game.luckyCards || [[], [], [], []],
-            objectiveIntel: game.objectiveIntel || [[], [], [], []],
+            luckyCards: game.luckyCards || Array.from({ length: PLAYERS.length }, () => []),
+            watchtowers: game.watchtowers || [],
+            objectiveIntel: game.objectiveIntel || Array.from({ length: PLAYERS.length }, () => []),
             intelPlans: message.intelPlans || [],
-            immobilizedUntilRound: game.immobilizedUntilRound || [0, 0, 0, 0],
-            forceMarch: game.forceMarch || [[], [], [], []],
+            immobilizedUntilRound: game.immobilizedUntilRound || Array(PLAYERS.length).fill(0),
+            forceMarch: game.forceMarch || Array.from({ length: PLAYERS.length }, () => []),
             lastResourceProductionRound: game.lastResourceProductionRound,
             objectives: game.objectives,
-            builderProgress: game.builderProgress || [1, 2, 3, 4].map(() => ({ castles: [], resources: [] })),
-            missionBatches: game.missionBatches || [null, null, null, null],
-            missionPoints: game.missionPoints || [0, 0, 0, 0],
+            builderProgress: game.builderProgress || Array.from({ length: PLAYERS.length }, () => ({ castles: [], resources: [] })),
+            missionBatches: game.missionBatches || Array(PLAYERS.length).fill(null),
+            missionPoints: game.missionPoints || Array(PLAYERS.length).fill(0),
             scores: game.scores,
             // Older hosts without these fields still use the original ±20 rules.
             victoryPoints: game.victoryPoints ?? 20,
@@ -1796,10 +1885,10 @@ const Multiplayer = (() => {
             pendingSpoils: game.pendingSpoils || null,
             startingPosition: game.startingPosition || 'corner',
             startingArmy: game.startingArmy || 'default',
-            startingProvinces: game.startingProvinces || [null, null, null, null],
+            startingProvinces: game.startingProvinces || Array(PLAYERS.length).fill(null),
             startingProvinceCount: game.startingProvinceCount ?? 1,
-            startingProvinceExtras: game.startingProvinceExtras || [[], [], [], []],
-            startingConfirmed: game.startingConfirmed || [false, false, false, false],
+            startingProvinceExtras: game.startingProvinceExtras || Array.from({ length: PLAYERS.length }, () => []),
+            startingConfirmed: game.startingConfirmed || Array(PLAYERS.length).fill(false),
             diplomacy: game.diplomacy ?? createDiplomacyState(),
             resourceTrades: game.resourceTrades || [],
             turnIndex: message.you
@@ -2274,7 +2363,7 @@ const Multiplayer = (() => {
 
     function refreshControls() {
         if (isHost() && m.started) reconcileMercenaryPlacements();
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < PLAYERS.length; i++) {
             renderMercenaryButton(i + 1, gameState.multiplayer && i === m.myIndex &&
                 gameState.activePlayers[i] && !gameState.eliminated[i] &&
                 ['PLANNING', 'COMMITTED'].includes(gameState.phase));
@@ -2300,7 +2389,7 @@ const Multiplayer = (() => {
                 : 'Choose a merge target for your mercenary before continuing.';
         }
         btnForceSkip.classList.toggle('hidden', !(isHost() && ['PLANNING', 'COMMITTED'].includes(gameState.phase) &&
-            [0, 1, 2, 3].some(i => !gameState.eliminated[i] &&
+            PLAYERS.some((_, i) => !gameState.eliminated[i] &&
                 (!gameState.committed[i] || getPendingAllianceRequests().some(pair => pair.players.includes(i)) ||
                     getPendingResourceTrades().some(trade => trade.from === i || trade.to === i)) &&
                 m.roster[i] && !m.roster[i].connected)));
@@ -2327,10 +2416,6 @@ const Multiplayer = (() => {
     }
 
     // ---------- Wiring ----------
-    $('btn-menu-hotseat').addEventListener('click', () => {
-        mainMenuModal.classList.add('hidden');
-        showPlayerSelection();
-    });
     $('btn-menu-multiplayer').addEventListener('click', showConnectView);
     $('btn-mp-create').addEventListener('click', createRoom);
     $('btn-mp-join').addEventListener('click', joinRoom);
@@ -2341,9 +2426,41 @@ const Multiplayer = (() => {
         invalidateLobbyMapPreview();
     });
     $('btn-mp-setup').addEventListener('click', editCustomSetup);
-    $('mp-setup-mode').addEventListener('change', () => invalidateLobbyMapPreview());
+    function changeStartingLimits() {
+        const mode = $('mp-setup-mode').value;
+        const count = Number($('mp-starting-province-count').value);
+        let limit;
+        try {
+            limit = getStartingPlayerLimit(mode, count);
+        } catch (error) {
+            $('mp-setup-mode').value = m.setupMode;
+            $('mp-starting-province-count').value = String(m.startingProvinceCount);
+            toast(error.message);
+            return;
+        }
+        const highestOccupied = m.slots.reduce((max, slot, i) => slot ? i + 1 : max, 0);
+        if (highestOccupied > limit) {
+            $('mp-setup-mode').value = m.setupMode;
+            $('mp-starting-province-count').value = String(m.startingProvinceCount);
+            toast(`Remove players or bots above slot ${limit} before changing these settings.`);
+            return;
+        }
+        m.setupMode = mode;
+        m.startingProvinceCount = count;
+        if (m.count > limit) {
+            m.count = limit;
+            if (m.setupBoard) {
+                m.setupBoard = null;
+                m.setupMap = null;
+                toast('Player count changed. Please configure custom placement again.');
+            }
+        }
+        invalidateLobbyMapPreview();
+        broadcastSync();
+    }
+    $('mp-setup-mode').addEventListener('change', changeStartingLimits);
     $('mp-starting-army').addEventListener('change', () => invalidateLobbyMapPreview());
-    $('mp-starting-province-count').addEventListener('change', () => invalidateLobbyMapPreview());
+    $('mp-starting-province-count').addEventListener('change', changeStartingLimits);
     $('mp-map-seed').addEventListener('input', () => invalidateLobbyMapPreview());
     document.querySelectorAll('input[name="mp-progression"]').forEach(input =>
         input.addEventListener('change', () => invalidateLobbyMapPreview()));
@@ -2354,7 +2471,9 @@ const Multiplayer = (() => {
     });
     $('mp-count').addEventListener('change', event => {
         const highestOccupied = m.slots.reduce((max, slot, i) => slot ? i + 1 : max, 0);
-        const count = Math.max(Number(event.target.value), highestOccupied, 2);
+        const limit = getStartingPlayerLimit($('mp-setup-mode').value, Number($('mp-starting-province-count').value));
+        const count = Math.min(limit, Math.max(Number(event.target.value), highestOccupied, 2));
+        if (Number(event.target.value) !== count) toast(`Player count must be between ${highestOccupied > 2 ? highestOccupied : 2} and ${limit}.`);
         if (count !== m.count && m.setupBoard) {
             m.setupBoard = null;
             m.setupMap = null;
@@ -2380,7 +2499,6 @@ const Multiplayer = (() => {
     $('mp-resource-capitals').addEventListener('change', () => invalidateLobbyMapPreview());
     $('btn-menu').addEventListener('click', leaveToMenu);
     $('btn-custom-menu').addEventListener('click', leaveToMenu);
-    $('btn-selection-menu').addEventListener('click', leaveToMenu);
     btnForceSkip.addEventListener('click', forceSkipDisconnected);
     initializeHostObservers();
     // Close promptly when possible; the relay also expires missed heartbeats.

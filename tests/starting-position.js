@@ -27,13 +27,29 @@ const document = {
     createElement: element
 };
 let objectiveInitializations = 0;
+let myIndex = 0;
 const context = vm.createContext({
     console, document,
     randomLevel: (random, mode) => mode === 'random' ? 1 + Math.floor(random() * 3) : 0,
     clearTimeout() {},
     initializeObjectives() { objectiveInitializations++; },
     updatePlayerCards() {}, renderBoard() {},
-    renderProvinceResource() {}
+    renderProvinceResource() {},
+    Multiplayer: {
+        getMyIndex: () => myIndex,
+        getStartingSelectionRound: () => null,
+        requestStartingProvince(province) {
+            const result = context.chooseStartingProvince(myIndex, province);
+            context.renderStartingPositionSelection();
+            return result;
+        },
+        requestStartingConfirmation() {
+            const result = context.confirmStartingProvince(myIndex);
+            context.renderStartingPositionSelection();
+            return result;
+        },
+        onNewGameRequested() {}
+    }
 });
 ['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'board-utils',
     'capital-rules', 'board-setup', 'province-food', 'starting-position']
@@ -43,7 +59,8 @@ const api = vm.runInContext(`({
     state: gameState, createStartingBoard, initBoard, getProvinceIndex, getTowerGate, getPieceContents,
     chooseStartingProvince, confirmStartingProvince, applyStartingProvinces,
     allStartingProvincesConfirmed, renderStartingPositionSelection, finishStartingPositionSelection,
-    initializeCapitals, getProvinceOwners, getStartingProvinceChoices, pickBotStartingProvince
+    initializeCapitals, getProvinceOwners, getStartingProvinceChoices, pickBotStartingProvince,
+    normalizeSavedSetup, isValidSavedSetup
 })`, context);
 const copy = value => JSON.parse(JSON.stringify(value));
 api.state.activePlayers = [true, true, true, true];
@@ -85,7 +102,7 @@ const defaultPreview = api.createStartingBoard(defaultPlayers, 12, 'default-setu
 api.initBoard(null, 12, 'default-setup');
 assert.deepEqual(copy(api.state.board), copy(defaultPreview.board));
 assert.deepEqual(copy(api.state.provinceResources), copy(defaultPreview.provinceResources));
-assert(api.state.board.flat().filter(Boolean).every(piece => piece.player === 5),
+assert(api.state.board.flat().filter(Boolean).every(piece => piece.player === 0),
     'The default preview and game start in province selection with only rebels');
 const defaultChances = api.state.provinceResources.map(resource => resource.productionChance);
 assert.equal(defaultChances.filter(chance => chance === 100).length, 3);
@@ -126,7 +143,7 @@ for (const size of [12, 16]) {
             const playerProvince = claimed.includes(province);
             assert.equal(pieces.length, playerProvince ? 1 : 2);
             if (playerProvince) assert.equal(pieces[0].contents.length, 7);
-            else assert(pieces.every(piece => piece.player === 5));
+            else assert(pieces.every(piece => piece.player === 0));
         }
         random.board.forEach((row, r) => row.forEach((piece, c) => {
             if (piece) assert.notEqual(random.biomes[r][c], 'mountain');
@@ -165,7 +182,7 @@ for (const size of [12, 16]) {
     api.state.phase = 'STARTING_POSITION';
     api.state.startingProvinces = [null, null, null, null];
     api.state.startingConfirmed = [false, false, false, false];
-    assert(api.state.board.flat().filter(Boolean).every(piece => piece.player === 5));
+    assert(api.state.board.flat().filter(Boolean).every(piece => piece.player === 0));
     const neutral = copy(api.state.board);
     const biomes = copy(api.state.biomes);
     const resources = copy(api.state.provinceResources);
@@ -185,7 +202,7 @@ for (const size of [12, 16]) {
     const board = document.getElementById('starting-position-board');
     assert.equal(board.children.length, size * size);
     assert.equal(document.getElementById('btn-confirm-starting-position').disabled, false);
-    // Hotseat's selected player is P1; click their province to deselect it.
+    // The local online seat can only select its own province.
     const square = board.children.find(child =>
         child.attributes['aria-label'].includes('Province 7 ·'));
     assert(square);
@@ -193,11 +210,13 @@ for (const size of [12, 16]) {
     assert.equal(api.state.startingProvinces[0], null);
     assert(document.getElementById('btn-confirm-starting-position').disabled);
     api.chooseStartingProvince(0, 6);
-    api.confirmStartingProvince(0);
-    assert(api.chooseStartingProvince(0, null), 'Confirmed provinces are locked');
-    assert(!api.allStartingProvincesConfirmed());
     const before = objectiveInitializations;
     document.getElementById('btn-confirm-starting-position').handlers.click();
+    assert.equal(api.state.startingConfirmed[0], true);
+    assert(api.chooseStartingProvince(0, null), 'Confirmed provinces are locked');
+    api.confirmStartingProvince(2);
+    api.confirmStartingProvince(3);
+    api.finishStartingPositionSelection();
     assert.equal(api.state.phase, 'PLANNING');
     assert.equal(objectiveInitializations, before + 1);
     assert(document.getElementById('starting-position-modal').classList.contains('hidden'));
@@ -340,10 +359,82 @@ api.state.startingProvinces[3] = 5;
 api.state.startingProvinceExtras[3] = [6];
 api.state.startingConfirmed.fill(true);
 assert.throws(() => api.applyStartingProvinces(), /distinct/);
-for (const count of [0, 5, 1.5, '2']) {
+for (const count of [0, 7, 1.5, '2']) {
     assert.throws(() => api.createStartingBoard([true, true, true, true], 12, 'invalid',
         null, 'zero', '16', 'off', true, null, 'corner', 'default', count), /Starting provinces/);
 }
+for (const size of [12, 16]) {
+    for (const [count, limit] of [[1, 16], [2, 8], [3, 5], [4, 4], [5, 3], [6, 2]]) {
+        const players = Array.from({ length: 16 }, (_, index) => index < limit);
+        const board = api.createStartingBoard(players, size, `limit-${size}-${count}`,
+            null, 'zero', '16', 'tiered', true, null, 'random', 'default', count);
+        const owners = api.getProvinceOwners(board.board);
+        for (let player = 1; player <= limit; player++) {
+            assert.equal(owners.filter(owner => owner === player).length, count,
+                `Player ${player} receives ${count} distinct provinces`);
+        }
+        api.state.reset();
+        api.state.activePlayers = players;
+        api.state.startingPosition = 'agreement';
+        api.state.startingProvinceCount = count;
+        api.initBoard(null, size, `agreement-limit-${count}`);
+        api.state.phase = 'STARTING_POSITION';
+        for (let index = 0; index < limit; index++) {
+            for (let choice = 0; choice < count; choice++) {
+                assert.equal(api.chooseStartingProvince(index, index * count + choice), '');
+            }
+            assert.equal(api.confirmStartingProvince(index), '');
+        }
+        api.applyStartingProvinces();
+        const agreementOwners = api.getProvinceOwners(api.state.board);
+        for (let player = 1; player <= limit; player++) {
+            assert.equal(agreementOwners.filter(owner => owner === player).length, count);
+        }
+        const tooMany = Array.from({ length: limit + 1 }, () => true);
+        assert.throws(() => api.createStartingBoard(tooMany, size, 'too-many', null, 'zero', '16', 'off', true,
+        null, 'random', 'default', count), /at most/);
+        assert.throws(() => api.createStartingBoard(tooMany, size, 'too-many', null, 'zero', '16', 'off', true,
+        null, 'agreement', 'default', count), /at most/);
+    }
+}
+assert.throws(() => api.createStartingBoard(Array(16).fill(true), 12, 'corner-too-many',
+    null, 'zero', '16', 'off', true, null, 'corner', 'default', 1), /at most/);
+assert.throws(() => api.createStartingBoard([true, true], 12, 'corner-too-many-provinces',
+    null, 'zero', '16', 'off', true, null, 'corner', 'default', 5), /at most 4/);
+assert.throws(() => api.createStartingBoard([...Array(16).fill(false), true], 12, 'invalid-slot',
+    null, 'zero', '16', 'off', true, null, 'random', 'default', 1), /at most/);
+const legacyBoard = Array.from({ length: 12 }, () => Array(12).fill(null));
+legacyBoard[0][0] = { id: 'legacy-rebel', player: 5, type: 'p',
+    contents: [{ id: 'legacy-unit', player: 5, type: 'p' }] };
+const legacy = { activePlayers: [true, true, false, false], board: legacyBoard, sandbox: true,
+    map: { board: copy(legacyBoard) } };
+const migrated = api.normalizeSavedSetup(legacy);
+assert.equal(migrated.activePlayers.length, 16);
+assert.equal(migrated.board[0][0].player, 0);
+assert.equal(migrated.board[0][0].contents[0].player, 0);
+assert.equal(migrated.map.board[0][0].player, 0);
+assert.equal(legacy.board[0][0].player, 5, 'Migration does not mutate the source');
+delete migrated.map;
+assert(api.isValidSavedSetup(migrated), 'Migrated sandbox setups remain loadable');
+const modern = copy(migrated);
+modern.activePlayers[4] = true;
+modern.board[0][0].player = 5;
+modern.board[0][0].contents[0].player = 5;
+assert.equal(api.normalizeSavedSetup(modern).board[0][0].player, 5,
+    'Player 5 in a modern setup is not mistaken for a legacy rebel');
+assert(api.isValidSavedSetup(modern));
+const fullCustomBoard = Array.from({ length: 12 }, () => Array(12).fill(null));
+for (let player = 1; player <= 16; player++) {
+    fullCustomBoard[Math.floor((player - 1) / 12)][(player - 1) % 12] = {
+        id: `custom-${player}`, player, type: 'p',
+        contents: [{ id: `custom-unit-${player}`, player, type: 'p' }]
+    };
+}
+assert(api.isValidSavedSetup({ activePlayers: Array(16).fill(true), board: fullCustomBoard, sandbox: true }));
+const customStart = api.createStartingBoard(Array(16).fill(true), 12, 'custom-16', fullCustomBoard,
+    'zero', '16', 'off', true, null, 'custom', 'default', 6);
+assert(customStart.board.flat().some(piece => piece?.player === 16),
+    'Custom placement retains player 16 irrespective of the province setting');
 api.state.reset();
 api.state.activePlayers = [true, true, false, false];
 api.state.startingProvinceCount = 2;
@@ -377,4 +468,4 @@ api.renderStartingPositionSelection();
 selectionBoard = document.getElementById('starting-position-board');
 assert.equal(provinceSquare(3).attributes['aria-disabled'], 'true', 'Final choices lock when the round completes');
 assert.equal(document.getElementById('btn-confirm-starting-position').disabled, false);
-console.log('Starting position generation, selection and hotseat checks passed.');
+console.log('Starting position generation, online selection, and bot-round checks passed.');

@@ -46,7 +46,7 @@ state.activePlayers[1] = true;
 state.eliminated[1] = true;
 assert(act(0, 1, 'propose', offer()));
 reset();
-for (const phase of ['STARTING_POSITION', 'TRANSITION', 'RESOLVING', 'GAME_OVER', 'ALLIANCE_REVIEW']) {
+for (const phase of ['STARTING_POSITION', 'TRANSITION', 'RESOLVING', 'GAME_OVER']) {
     state.phase = phase;
     assert(act(0, 1, 'propose', offer()), `No proposals in ${phase}`);
 }
@@ -139,14 +139,6 @@ assert.equal(act(0, 1, 'propose', offer()), null, 'Retreating Kings can receive 
 assert.equal(act(1, 0, 'accept'), null);
 assert.equal(holders[1].resourceStockpile.gold, 14);
 
-reset();
-state.multiplayer = false;
-assert(act(1, 0, 'propose', offer()), 'Hotseat proposals belong to the current planner');
-assert.equal(act(0, 1, 'propose', offer()), null);
-state.turnIndex = 1;
-assert(act(1, 0, 'accept'), 'Hotseat replies must wait for private review');
-state.phase = 'ALLIANCE_REVIEW';
-assert.equal(act(1, 0, 'accept'), null);
 state.reset();
 assert.equal(state.resourceTrades.length, 0);
 assert.equal(state.nextResourceTradeId, 1);
