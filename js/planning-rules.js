@@ -61,6 +61,11 @@ function getAllPlannedMoves() {
     if (gameState.multiplayer && gameState.phase === 'RESOLVING') return moves;
     gameState.plans[gameState.turnIndex].filter(move => !move.prisonerAction).forEach(move =>
         moves.push({ ...move, player: gameState.turnIndex + 1 }));
+    (gameState.intelPlans || []).filter(intel =>
+        !gameState.committed?.[intel.target - 1]).forEach(intel => {
+        (intel.plan || []).filter(move => !move.prisonerAction).forEach(move =>
+            moves.push({ ...move, player: intel.target }));
+    });
     return moves;
 }
 

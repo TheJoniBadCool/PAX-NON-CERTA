@@ -413,7 +413,10 @@ const Multiplayer = (() => {
             }
             if (paths) gameState.movementPaths[index] = paths;
             if (plan.some(entry => entry.forceMarch)) spendForceMarchPlan(index + 1, plan);
-            if (message.type === 'draft') gameState.plans[index] = plan;
+            if (message.type === 'draft') {
+                gameState.plans[index] = plan;
+                syncPlanningIntelTarget(index);
+            }
             else hostSetCommit(index, true, plan);
         } else if (message.type === 'unlock') {
             if (message.gameId !== m.gameId || message.round !== gameState.round) return;
@@ -468,6 +471,7 @@ const Multiplayer = (() => {
             if (error) {
                 send(conn, { type: 'notice', text: error });
                 syncTo(index);
+                sendBattleTo(index);
                 return;
             }
             updatePlayerCards();
@@ -760,6 +764,33 @@ const Multiplayer = (() => {
         else send(m.conn, { type: 'starting-confirm', gameId: m.gameId });
     }
 
+    function makeIntelPlan(record) {
+        return {
+            target: record.target,
+            plan: (gameState.plans[record.target - 1] || []).map(move => ({
+                pieceId: move.pieceId,
+                pathId: move.pathId,
+                from: move.from,
+                to: move.to,
+                player: record.target
+            })),
+            paths: (gameState.movementPaths[record.target - 1] || []).map(path => ({
+                pieceId: path.pieceId,
+                invalidFrom: path.invalidFrom,
+                steps: path.steps.map(step => ({ from: step.from, to: step.to, round: step.round }))
+            }))
+        };
+    }
+
+    function refreshLocalIntelPlans() {
+        gameState.intelPlans = (gameState.planningIntel[m.myIndex] || [])
+            .filter(record => record.round === gameState.round &&
+                !gameState.committed[record.target - 1] &&
+                gameState.activePlayers[record.target - 1] &&
+                !gameState.eliminated[record.target - 1])
+            .map(makeIntelPlan);
+    }
+
     function hostSetCommit(index, value, plan = null) {
         if (!m.started || !['PLANNING', 'COMMITTED'].includes(gameState.phase)) return;
         if (isMercenaryActionBlocked(index + 1)) return;
@@ -767,6 +798,16 @@ const Multiplayer = (() => {
         if (value) {
             gameState.plans[index] = plan;
             finalizeMovementPaths(index + 1);
+            gameState.planningIntel.forEach((records, ownerIndex) => {
+                const remaining = records.filter(record => record.target !== index + 1);
+                if (remaining.length === records.length) return;
+                gameState.planningIntel[ownerIndex] = remaining;
+                if (ownerIndex === m.myIndex) {
+                    refreshLocalIntelPlans();
+                    renderBoard();
+                }
+                else syncTo(ownerIndex);
+            });
         }
         gameState.committed[index] = value;
         if (index === m.myIndex) {
@@ -776,6 +817,18 @@ const Multiplayer = (() => {
         updatePlayerCards();
         renderBoard();
         if (value) checkAllCommitted();
+    }
+
+    function syncPlanningIntelTarget(targetIndex) {
+        gameState.planningIntel.forEach((records, ownerIndex) => {
+            if (!records.some(record => record.target === targetIndex + 1 &&
+                record.round === gameState.round)) return;
+            if (ownerIndex === m.myIndex) {
+                refreshLocalIntelPlans();
+                renderBoard();
+            }
+            else syncTo(ownerIndex);
+        });
     }
 
     function expirePlanning() {
@@ -1091,9 +1144,13 @@ const Multiplayer = (() => {
             if (card.type === 'harvest') {
                 use = view.provinceFood.some((food, province) =>
                     view.provinceFoodOwners[province] === player && food <= 3);
-            } else if (card.type === 'free-upgrade') {
+            } else if (['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
                 const value = target => BotPlayers.purchasePriority(view, target.action, target.unit.id);
-                const choice = getFreeUpgradeTargets(player).sort((a, b) => value(b) - value(a))[0];
+                const choice = getFreeUpgradeTargets(player)
+                    .filter(target => card.type === 'free-upgrade' ||
+                        (card.type === 'blacksmith-gift' ? target.action === 'armour' :
+                            target.action === 'castle'))
+                    .sort((a, b) => value(b) - value(a))[0];
                 use = Boolean(choice);
                 if (choice) target = `${choice.action}:${choice.unit.id}`;
             } else if (card.type === 'rally-home') {
@@ -1411,6 +1468,12 @@ const Multiplayer = (() => {
                     desc: $('gameover-desc').innerText
                 } : null
             };
+            message.intelPlans = (gameState.planningIntel?.[index] || [])
+                .filter(record => record.round === gameState.round &&
+                    !gameState.committed[record.target - 1] &&
+                    gameState.activePlayers[record.target - 1] &&
+                    !gameState.eliminated[record.target - 1])
+                .map(makeIntelPlan);
             message.myPaths = gameState.movementPaths[index];
             if (gameState.committed[index] || gameState.planningTimeSeconds > 0 ||
                 message.myPaths.length || gameState.mercenaryPlanRevisions?.[index] ||
@@ -1713,6 +1776,7 @@ const Multiplayer = (() => {
             resources: game.resources,
             luckyCards: game.luckyCards || [[], [], [], []],
             objectiveIntel: game.objectiveIntel || [[], [], [], []],
+            intelPlans: message.intelPlans || [],
             immobilizedUntilRound: game.immobilizedUntilRound || [0, 0, 0, 0],
             forceMarch: game.forceMarch || [[], [], [], []],
             lastResourceProductionRound: game.lastResourceProductionRound,
@@ -2124,7 +2188,7 @@ const Multiplayer = (() => {
                 current.player === option.player && current.cardType === option.cardType)) continue;
             const card = gameState.luckyCards[option.player - 1].find(entry => entry.type === option.cardType);
             if (!card || !BotPlayers.useBattleCard(getBotObservation(option.player),
-                gameState.pendingBattle.group)) continue;
+                gameState.pendingBattle.group, option.cardType)) continue;
             const error = useBattleLuckyCard(option.player, card.id, id);
             if (error) throw new Error(`Bot battle card: ${error}`);
         }

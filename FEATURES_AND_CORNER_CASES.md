@@ -462,8 +462,9 @@ chess rules.
 - Lucky Cards cost 1 each of Gold, Horse, Metal, Food, and Wood during unlocked
   planning on any round. Each purchase draws independently with equal chances from
   General Taxes, Resources Burglar, Stop Sign, Force March, Good Harvest Season,
-  Sabotage Grain Storages, Rebel Pawn, Prisoner Release, Rally Home, Harrass, and
-  Free Upgrade, Expose Ambition, and Steal Mission Plans, plus Intercept Messenger in online games with at least three
+  Sabotage Grain Storages, Incite Rebellion, Prisoner Release, Rally Home, Harrass,
+  Free Upgrade, Blacksmith Gift, Builders Tax Cut, Expose Ambition, and Steal
+  Mission Plans, plus Intercept Messenger in online games with at least three
   players; duplicates are allowed. Cards never expire.
   The question-mark card button immediately left of the cart opens the private
   hand as icons with description tooltips; its first card-plus icon buys another.
@@ -487,9 +488,11 @@ chess rules.
   report UI; new matches clear all reports. Missing objectives and invalid
   targets do not consume the card. Reset Plans does not erase reports.
 - Free Upgrade applies one eligible Castle or armour upgrade without spending
-  resources. It follows the normal ownership, location, and level restrictions;
-  resource sites cannot be targeted. Castle upgrades adjust ongoing siege timers
-  and count toward Builder progress. Invalid targets do not consume the card.
+  resources. Blacksmith Gift applies only an eligible armour upgrade, and
+  Builders Tax Cut applies only an eligible Castle upgrade. All follow the normal
+  ownership, location, and level restrictions; resource sites cannot be targeted.
+  Castle upgrades adjust ongoing siege timers and count toward Builder progress.
+  Invalid targets do not consume the card.
 - Intercept Messenger secretly copies new private messages to and from any
   chosen other match player, including an eliminated player, for the current
   round and next two rounds. Earlier messages are not revealed. Copies are
@@ -534,7 +537,7 @@ chess rules.
   by two, clamped at zero. Reaching zero causes an immediate rebellion with
   the normal food-shortage consequences; invalid or stale targets do not consume
   the card.
-- Rebel Pawn targets any empty, non-mountain square on the board except a Castle
+- Incite Rebellion targets any empty, non-mountain square on the board except a Castle
   square, including squares in
   unowned, contested, and the card user's own provinces. The square must remain
   empty and eligible when used. It places one rebel Pawn there without changing

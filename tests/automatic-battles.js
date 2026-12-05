@@ -60,7 +60,7 @@ vm.runInContext(`
 `, context);
 const api = vm.runInContext(`({
     state: gameState, createUnit, processCollisionGroup, processSallyBattle, fightAlliedSides,
-    cancelBattleProgress, prepareAutomaticBattle
+    cancelBattleProgress, prepareAutomaticBattle, useBattleLuckyCard
 })`, context);
 const state = api.state;
 function advance(milliseconds) {
@@ -139,18 +139,32 @@ async function run() {
     vm.runInContext(`resolveCandidateCasualties = candidate => ({
         survivors: getPieceContents(candidate), casualties: [], captured: []
     })`, context);
-    const sally = api.processSallyBattle({
+    const sallyGroup = {
         targetSquare: [5, 5], candidates: [
             candidate(catapult, [5, 6], [5, 6], { isSallyAttacker: true }),
             candidate(tower, [5, 5], [5, 5], { isSallyDefender: true, contents: tower.contents.slice(1) })
         ]
-    });
-    advance(6000);
+    };
+    state.luckyCards[1].push({ id: 'sally-speech', type: 'inspiring-speech' },
+        { id: 'sally-late', type: 'inspiring-speech' });
+    const sally = api.processSallyBattle(sallyGroup);
+    const sallyBattleId = state.pendingBattle.id;
+    advance(5999);
+    assert.equal(api.useBattleLuckyCard(2, 'sally-speech', sallyBattleId), null);
+    assert.equal(sallyGroup.candidates[0].moralBonus, 0.1);
+    random.random = () => 0.55;
+    advance(1);
+    assert.match(api.useBattleLuckyCard(2, 'sally-late', sallyBattleId), /no longer waiting/,
+        'The first countdown closes the battle-card window');
     assert.equal(getElement('clash-result').innerText, 'Fighting...');
     advance(1000);
+    assert.match(getElement('clash-result').innerText, /Blue wins Sally Out/,
+        'Sally Out recalculates the winner using the played card');
     assert.equal(getElement('battle-countdown').innerText, 'Continuing in 6s');
     advance(6000);
     await sally;
+    assert.equal(state.pendingBattle, null, 'The Sally Out battle-card window closes on proceed');
+    random.random = () => 0;
 
     reset();
     const one = candidate(piece(1, 'p', 'one'), [2, 2], [2, 3]);

@@ -114,8 +114,12 @@ const view = fixture();
     });
     const close = { candidates: [candidate(1, 2), candidate(2, 2, 0.25)] };
     assert(bots.useBattleCard(state, close), 'A ward is useful in a close battle');
+    assert(bots.useBattleCard(state, close, 'inspiring-speech'),
+        'Inspiring Speech is useful in a close battle');
     const overwhelming = { candidates: [candidate(1, 8), candidate(2, 1, 0.25)] };
     assert(!bots.useBattleCard(state, overwhelming), 'A ward is saved when it barely changes the odds');
+    assert(!bots.useBattleCard(state, overwhelming, 'inspiring-speech'),
+        'Bots save Inspiring Speech when their side already has overwhelming odds');
     const protectedBattle = { candidates: [candidate(1, 2), candidate(2, 4, 0.25)] };
     protectedBattle.candidates[0].contents[0].type = 'k';
     assert(bots.useBattleCard(state, protectedBattle), 'A ward can protect a royal in an unfavorable battle');

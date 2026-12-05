@@ -64,6 +64,7 @@ function getBattleCandidateData(group) {
         const routedPenalty = contents.length ? contents.reduce((penalty, unit) =>
             penalty + getRoutedStacks(unit) * ROUTED_STRENGTH_PENALTY, 0) / contents.length : 0;
         const terrainBonus = entry.candidate.terrainBonus || 0;
+        const moralBonus = Number(entry.candidate.moralBonus) || 0;
         const casualtyRawWeight = (
             strengthSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + bonuses.casualty) +
             experienceBonus + armourBonus
@@ -82,8 +83,10 @@ function getBattleCandidateData(group) {
             terrainBonus,
             towerDefender,
             towerDefenderBonus,
+            moralBonus,
             totalBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps + bonuses.win +
-                experienceBonus + armourBonus + terrainBonus + (towerDefenderBonus - 1) - routedPenalty,
+                experienceBonus + armourBonus + terrainBonus + moralBonus +
+                (towerDefenderBonus - 1) - routedPenalty,
             rawWeight,
             casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_CASUALTY_ODDS_CURVE) * towerDefenderBonus,
             weight: rawWeight * towerDefenderBonus,
@@ -142,7 +145,12 @@ function getBattleLuckyCardOptions(group) {
     const terrain = square ? getBiome(...square) : null;
     const cardType = terrain === 'forest' ? 'ambush-ward' :
         terrain === 'hill' ? 'highground-ward' : null;
-    if (!cardType) return [];
+    const options = [];
+    group.candidates.filter(hasBattleCombatant).forEach(candidate => {
+        getBattleCandidatePlayers(candidate).filter(player => player >= 1 && player <= 4)
+            .forEach(player => options.push({ player, cardType: 'inspiring-speech' }));
+    });
+    if (!cardType) return options;
     const defenders = group.candidates.filter(candidate =>
         (candidate.terrainBonus || 0) > 0 && hasBattleCombatant(candidate));
     const players = new Set();
@@ -155,7 +163,7 @@ function getBattleLuckyCardOptions(group) {
             playerMembers.forEach(player => players.add(player));
         }
     });
-    return [...players].map(player => ({ player, cardType }));
+    return [...players].map(player => ({ player, cardType })).concat(options);
 }
 
 function openBattleLuckyCardWindow(group) {

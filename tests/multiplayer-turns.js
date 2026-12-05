@@ -106,6 +106,7 @@ const state = {
     movementPaths: [[], [], [], []],
     retreating: [[], [], [], []],
     committed: [false, false, false, false], phase: 'PLANNING', round: 1, boardSize: 16,
+    planningIntel: [[], [], [], []], intelPlans: [],
     objectives: [
         [{ label: 'Host secret', points: 4 }],
         [{ label: 'Guest secret', points: 3 }], [], []
@@ -539,11 +540,19 @@ async function run() {
         [{ type: 'expose-ambition', target: 1, round: 1, objectives: [{ label: 'Guest report', points: 4, status: 'completed' }] }],
         [], []
     ];
+    state.planningIntel = [[], [{ target: 1, round: 1 }], [], []];
+    state.plans[0] = [{ pieceId: 'host-plan', from: [1, 1], to: [2, 2] }];
     guest.emit('data', { type: 'join', name: 'Guest' });
     const intelSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
     assert(intelSync.game.objectiveIntel[0].length === 0 &&
         intelSync.game.objectiveIntel[1][0].objectives[0].label === 'Guest report',
         'Reconnect snapshots send only the recipient private objective reports');
+    assert(intelSync.intelPlans[0].target === 1 &&
+        intelSync.intelPlans[0].plan[0].from[0] === 1 &&
+        !Object.hasOwn(intelSync.game, 'plans'),
+        'Reconnect snapshots privately send only the Spyglass target’s arrows');
+    state.planningIntel = [[], [], [], []];
+    state.plans[0] = [];
     sync.game.capitalTowerIds = [...sync.game.capitalTowerIds];
     sync.game.horde = [...sync.game.horde];
     assert(sync.game.board[0][0].id === 'guest-piece' &&
@@ -680,6 +689,16 @@ async function run() {
     assert(battleCardRequest.player === 2 && battleCardRequest.cardId === 'guest-ward' &&
         battleCardRequest.battleId === 'battle-valid',
         'The host derives the battle-card owner from the authenticated connection');
+    const savedBattleCardUse = ctx.useBattleLuckyCard;
+    ctx.useBattleLuckyCard = () => 'Battle card rejected';
+    const messagesBeforeRejection = guest.sent.length;
+    guest.emit('data', battleCardMessage);
+    const rejectionMessages = guest.sent.slice(messagesBeforeRejection);
+    assert(rejectionMessages.some(message => message.type === 'notice' && message.text === 'Battle card rejected') &&
+        rejectionMessages.some(message => message.type === 'sync') &&
+        rejectionMessages.some(message => message.type === 'battle'),
+        'Rejected guest card requests restore both hand and battle controls');
+    ctx.useBattleLuckyCard = savedBattleCardUse;
     state.phase = 'PLANNING';
     const guestUpgradeUnit = { id: 'guest-free-armour', player: 2, type: 'p', name: 'Guest Pawn', armour: 0 };
     state.board[1][0].contents.push(guestUpgradeUnit);

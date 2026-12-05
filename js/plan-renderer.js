@@ -11,7 +11,12 @@ function renderPlanArrows() {
         `<marker id="arrow-${name}" markerWidth="4" markerHeight="4" refX="3.2" refY="2" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L4,2 L0,4 z" fill="${color}"></path></marker>`
     ).join('');
     const paths = ['PLANNING', 'COMMITTED'].includes(gameState.phase)
-        ? gameState.movementPaths?.[gameState.turnIndex] || [] : [];
+        ? [
+            ...(gameState.movementPaths?.[gameState.turnIndex] || []),
+            ...(gameState.intelPlans || [])
+                .filter(intel => !gameState.committed?.[intel.target - 1])
+                .flatMap(intel => intel.paths || [])
+        ] : [];
     const lines = allMoves
         .filter(move => !paths.some(path => path.pieceId === move.pathId))
         .filter(move => move.from[0] !== move.to[0] || move.from[1] !== move.to[1])

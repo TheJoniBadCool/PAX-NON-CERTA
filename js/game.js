@@ -221,7 +221,7 @@
             const player = gameState.turnIndex + 1;
             const card = gameState.luckyCards[player - 1].find(entry => entry.id === use.dataset.luckyUse);
             if (!card) return;
-            const target = ['immobilize', 'burglar', 'sabotage', 'intercept', 'expose-ambition', 'steal-mission-plans'].includes(card.type)
+            const target = ['immobilize', 'burglar', 'sabotage', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'].includes(card.type)
                 ? Number(use.dataset.luckyTarget) : use.dataset.luckyTarget;
             if (gameState.multiplayer && (!Multiplayer.isHost() || card.type === 'intercept')) {
                 Multiplayer.requestLuckyCard(card.id, target);
@@ -1697,6 +1697,8 @@
         async function resolveAllMoves() {
             PlanningTimer.stop();
             gameState.phase = 'RESOLVING';
+            gameState.planningIntel = [[], [], [], []];
+            gameState.intelPlans = [];
             syncSieges();
             updatePlayerCards();
 
@@ -2414,7 +2416,7 @@
                     resolve();
                     return;
                 }
-                const activeCandidateData = getBattleCandidateData(group);
+                let activeCandidateData = getBattleCandidateData(group);
                 cancelBattleMovementPaths(group.candidates);
                 if (typeof recordMissionBattle === 'function') recordMissionBattle(group.candidates);
                 const captureOnly = activeCandidateData.filter(entry => entry.combatContents.length).length === 1 &&
@@ -2422,6 +2424,7 @@
                 clashOverlay.classList.remove('hidden');
                 setBattleTarget(group);
                 renderBattleCandidates(group);
+                const battleId = openBattleLuckyCardWindow(group);
                 battleRollsEl.innerHTML = '';
                 clashResult.innerText = "Ready";
                 clashResult.style.color = "#f59e0b";
@@ -2430,10 +2433,13 @@
 
                 btnStartBattle.onclick = () => {
                     btnStartBattle.onclick = null;
+                    if (gameState.pendingBattle?.id === battleId) gameState.pendingBattle.started = true;
+                    renderBattleLuckyCards(null, null, []);
                     btnStartBattle.classList.add('hidden');
                     clashResult.innerText = "Fighting...";
                     battleResolutionTimeout = setTimeout(() => {
                         battleResolutionTimeout = null;
+                        activeCandidateData = getBattleCandidateData(group);
                         const roll = captureOnly ? 0 : Math.random();
                         let accumulatedProbability = 0;
                         let survivorIdx = activeCandidateData.length - 1;
@@ -2551,6 +2557,7 @@
                     if (gameState.pendingCapture) return;
                     clashOverlay.classList.add('hidden');
                     clearBattleTarget();
+                    closeBattleLuckyCardWindow(battleId);
                     battleCandidatesEl.innerHTML = '';
                     battleRollsEl.innerHTML = '';
                     btnStartBattle.onclick = null;

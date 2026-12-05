@@ -457,6 +457,8 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
     gameState.resources = createResourceStockpiles();
     gameState.luckyCards = [[], [], [], []];
     gameState.objectiveIntel = [[], [], [], []];
+    gameState.planningIntel = [[], [], [], []];
+    gameState.intelPlans = [];
     gameState.nextLuckyCardId = 1;
     gameState.immobilizedUntilRound = [0, 0, 0, 0];
     gameState.forceMarch = [[], [], [], []];

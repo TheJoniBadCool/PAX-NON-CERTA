@@ -804,7 +804,7 @@ const BotPlayers = (() => {
         return action === 'lucky' ? 4 : 0;
     }
 
-    function useBattleCard(view, group) {
+    function useBattleCard(view, group, cardType) {
         if (!group || !Array.isArray(group.candidates)) return false;
         const players = candidate => candidate.members?.length
             ? candidate.members.map(member => member.player) : [candidate.player];
@@ -812,8 +812,12 @@ const BotPlayers = (() => {
         if (!group.candidates.some(own)) return false;
         const altered = { ...group, candidates: group.candidates.map(candidate => ({
             ...candidate,
-            terrainBonus: players(candidate).some(player => !friendly(view, player))
-                ? 0 : candidate.terrainBonus
+            ...(cardType === 'inspiring-speech'
+                ? own(candidate) ? { moralBonus: (Number(candidate.moralBonus) || 0) + 0.10 } : {}
+                : {
+                    terrainBonus: players(candidate).some(player => !friendly(view, player))
+                        ? 0 : candidate.terrainBonus
+                })
         })) };
         const chance = battle => getBattleCandidateData(battle)
             .filter(entry => own(entry.candidate))

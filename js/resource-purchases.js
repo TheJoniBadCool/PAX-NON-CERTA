@@ -44,7 +44,7 @@ const LUCKY_CARD_TYPES = {
         description: "Choose another active player's province. Reduce its food meter by 2; reaching 0 causes an immediate rebellion."
     },
     'rebel-pawn': {
-        label: 'Rebel Pawn',
+        label: 'Incite Rebellion',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4" fill="currentColor"/><path d="M11 13h10l2 12H9Zm-4 14h18v3H7Z" fill="currentColor"/></svg>',
         description: 'Choose any empty, non-mountain square except a Castle square. Place a Rebel Pawn there without changing province ownership or food.'
     },
@@ -68,6 +68,11 @@ const LUCKY_CARD_TYPES = {
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3h18v26H7ZM11 9h10m-10 7h10m-10 7h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
         description: 'Choose another active, non-eliminated player, including allies. Privately save a snapshot of all their current temporary objectives, not completed history or future replacements.'
     },
+    'spy-plans': {
+        label: 'Spyglass',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="13" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="3"/><path d="m19 19 9 9M9 13h8m-4-4v8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
+        description: 'Online only. Choose another active player to secretly see their planning arrows live until they commit or the round resolves.'
+    },
     intercept: {
         label: 'Intercept Messenger',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="7" width="26" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m4 9 12 9L28 9M19 23l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -83,6 +88,16 @@ const LUCKY_CARD_TYPES = {
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 28h24M7 25V14h5V9h8v5h5v11M16 20V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         description: 'Upgrade one eligible Castle or unit\'s armour by one level for free. Resource sites are excluded; normal upgrade restrictions apply.'
     },
+    'blacksmith-gift': {
+        label: 'Blacksmith Gift',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m18 4 3 3-8 8-3-3Zm-8 9 9 9-4 4-9-9Zm-5 9 5 5m15-22 4 4-4 4-4-4Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Upgrade one eligible unit\'s armour by one level for free. Normal armour upgrade restrictions apply.'
+    },
+    'builders-tax-cut': {
+        label: 'Builders Tax Cut',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 28h26M6 25V14l10-9 10 9v11M12 25v-7h8v7m-4-9V9m-4 4 4-4 4 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Upgrade one eligible Castle by one level for free. Normal Castle upgrade restrictions apply.'
+    },
     'ambush-ward': {
         label: 'Ambush Ward',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 27 7v8c0 7-5 12-11 15C10 27 5 22 5 15V7Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="m10 16 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -92,12 +107,18 @@ const LUCKY_CARD_TYPES = {
         label: 'High Ground Ward',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m3 26 9-16 5 8 4-6 8 14Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 26h16m-11-8 3-5 3 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
         description: 'Before a battle roll, cancel hostile hill defenders’ +25% strength bonus for this battle.'
+    },
+    'inspiring-speech': {
+        label: 'Inspiring Speech',
+        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13h7l11-7v20l-11-7H4Zm7 6 3 9h5l-4-10M25 12l4-3m-4 11 4 3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        description: 'Before a battle roll, give your side +10% moral battle bonus for this battle.'
     }
 };
 
 function getLuckyCardTypes() {
-    return Object.keys(LUCKY_CARD_TYPES).filter(type => type !== 'intercept' ||
-        (gameState.multiplayer && gameState.activePlayers.filter(Boolean).length >= 3));
+    return Object.keys(LUCKY_CARD_TYPES).filter(type =>
+        (type !== 'intercept' || (gameState.multiplayer && gameState.activePlayers.filter(Boolean).length >= 3)) &&
+        (type !== 'spy-plans' || gameState.multiplayer));
 }
 
 function getForceMarchToken(player, pieceId) {
@@ -242,7 +263,7 @@ function useLuckyCard(player, cardId, target) {
     const hand = gameState.luckyCards[player - 1];
     const card = hand.find(entry => entry.id === cardId);
     if (!card || !Object.hasOwn(LUCKY_CARD_TYPES, card.type)) return 'That Lucky Card is not in your hand.';
-    if (['ambush-ward', 'highground-ward'].includes(card.type)) {
+    if (['ambush-ward', 'highground-ward', 'inspiring-speech'].includes(card.type)) {
         return 'Play this card before an eligible battle roll.';
     }
     if (card.type === 'steal') {
@@ -287,6 +308,28 @@ function useLuckyCard(player, cardId, target) {
         });
         refreshResourceTotals();
         logAction(`Player ${player} used Resources Burglar and stole all resources from Player ${target}.`);
+    } else if (card.type === 'spy-plans') {
+        if (!gameState.multiplayer) return 'Spyglass is only available in online multiplayer.';
+        if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
+            !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
+            return 'Choose another active, non-eliminated player.';
+        }
+        if (!['PLANNING', 'COMMITTED'].includes(gameState.phase) ||
+            gameState.committed[target - 1]) {
+            return 'That player has already committed their plans.';
+        }
+        gameState.planningIntel[player - 1].push({ target, round: gameState.round });
+        if (gameState.turnIndex + 1 === player) {
+            gameState.intelPlans.push({
+                target,
+                plan: (gameState.plans[target - 1] || []).map(move => ({
+                    pieceId: move.pieceId, pathId: move.pathId,
+                    from: move.from, to: move.to, player: target
+                })),
+                paths: gameState.movementPaths[target - 1] || []
+            });
+        }
+        logAction(`Player ${player} used Spyglass on Player ${target}.`);
     } else if (card.type === 'expose-ambition' || card.type === 'steal-mission-plans') {
         if (!Number.isInteger(target) || target < 1 || target > 4 || target === player ||
             !gameState.activePlayers[target - 1] || gameState.eliminated[target - 1]) {
@@ -366,7 +409,7 @@ function useLuckyCard(player, cardId, target) {
         gameState.board[selected.row][selected.column] = {
             id, player: REBEL_PLAYER_ID, type: 'p', contents: [pawn]
         };
-        logAction(`Player ${player} used Rebel Pawn at ${coordsToNotation(selected.row, selected.column)} in Province ${selected.province + 1}.`);
+        logAction(`Player ${player} used Incite Rebellion at ${coordsToNotation(selected.row, selected.column)} in Province ${selected.province + 1}.`);
     } else if (card.type === 'prisoner-release') {
         const targets = getPrisonerReleaseTargets(player);
         if (!targets.length) return 'You have no prisoners held by a hostile player.';
@@ -420,13 +463,18 @@ function useLuckyCard(player, cardId, target) {
         syncSieges();
         queueRetreat(source.player, [unit], [selected.row, selected.column]);
         logAction(`Player ${player} used Harrass against Player ${source.player}; one unit entered a three-round retreat.`);
-    } else if (card.type === 'free-upgrade') {
+    } else if (['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
         const match = typeof target === 'string' && /^(castle|armour):(.+)$/.exec(target);
-        if (!match || !getPurchaseConditions(player, match[1], match[2]).every(condition => condition.eligible)) {
-            return 'Choose an eligible Castle or unit armour upgrade.';
+        const requiredAction = card.type === 'blacksmith-gift' ? 'armour'
+            : card.type === 'builders-tax-cut' ? 'castle' : null;
+        if (!match || (requiredAction && match[1] !== requiredAction) ||
+            !getPurchaseConditions(player, match[1], match[2]).every(condition => condition.eligible)) {
+            return card.type === 'blacksmith-gift' ? 'Choose an eligible unit armour upgrade.'
+                : card.type === 'builders-tax-cut' ? 'Choose an eligible Castle upgrade.'
+                    : 'Choose an eligible Castle or unit armour upgrade.';
         }
         applyPurchasedUpgrade(player, match[1], match[2]);
-        logAction(`Player ${player} used Free Upgrade.`);
+        logAction(`Player ${player} used ${LUCKY_CARD_TYPES[card.type].label}.`);
     } else {
         if (!isPawnRestTurn()) return 'Force March can only be used during an even-numbered round.';
         if (isPlayerImmobilized(player)) return 'Force March cannot be used while you are immobilized.';
@@ -460,12 +508,25 @@ function useBattleLuckyCard(player, cardId, battleId) {
     }
     const hand = gameState.luckyCards[player - 1];
     const card = hand?.find(entry => entry.id === cardId);
-    if (!card || !['ambush-ward', 'highground-ward'].includes(card.type)) {
-        return 'That terrain Lucky Card is not in your hand.';
+    if (!card || !['ambush-ward', 'highground-ward', 'inspiring-speech'].includes(card.type)) {
+        return 'That battle Lucky Card is not in your hand.';
     }
     const options = getBattleLuckyCardOptions(pending.group);
     if (!options.some(option => option.player === player && option.cardType === card.type)) {
-        return 'That card cannot cancel a terrain bonus in this battle.';
+        return card.type === 'inspiring-speech'
+            ? 'Your side cannot use that card in this battle.'
+            : 'That card cannot cancel a terrain bonus in this battle.';
+    }
+    if (card.type === 'inspiring-speech') {
+        const side = pending.group.candidates.find(candidate =>
+            getBattleCandidatePlayers(candidate).includes(player) && hasBattleCombatant(candidate));
+        if (!side) return 'Your side cannot use that card in this battle.';
+        side.moralBonus = (Number(side.moralBonus) || 0) + 0.10;
+        hand.splice(hand.indexOf(card), 1);
+        logAction(`Player ${player} used Inspiring Speech; their side gained +10% moral for this battle.`);
+        renderBattleCandidates(pending.group);
+        renderBattleLuckyCards(pending.group, pending.id);
+        return null;
     }
     const hostileBonuses = pending.group.candidates.filter(candidate =>
         (candidate.terrainBonus || 0) > 0 &&

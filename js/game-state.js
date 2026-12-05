@@ -75,6 +75,8 @@ class GameState {
         this.lastResourceProductionRound = null;
         this.luckyCards = [[], [], [], []];
         this.objectiveIntel = [[], [], [], []];
+        this.planningIntel = [[], [], [], []];
+        this.intelPlans = [];
         this.nextLuckyCardId = 1;
         this.immobilizedUntilRound = [0, 0, 0, 0];
         this.forceMarch = [[], [], [], []];

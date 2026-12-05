@@ -193,9 +193,10 @@ function renderLuckyCards(player, visible) {
         const targets = card.type === 'steal'
             ? RESOURCE_TYPES.map(resource =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${resource.key}">${resource.icon} ${resource.label}</button>`).join('')
-            : ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans'].includes(card.type)
+            : ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'].includes(card.type)
             ? PLAYERS.filter(other => other.id !== player && gameState.activePlayers[other.id - 1] &&
-                (card.type === 'intercept' || !gameState.eliminated[other.id - 1])).map(other =>
+                (card.type === 'intercept' || !gameState.eliminated[other.id - 1]) &&
+                (card.type !== 'spy-plans' || !gameState.committed[other.id - 1])).map(other =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${other.id}">${escapeHtml(other.name)}</button>`).join('')
             : card.type === 'sabotage'
             ? getProvinceOwners(gameState.board).map((owner, province) => {
@@ -219,15 +220,20 @@ function renderLuckyCards(player, visible) {
             ? getRallyHomeTargets(player).map(({ entry }) =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(entry.id)}">${entry.contents.map(unit => escapeHtml(getUnitName(unit))).join(', ')} · ${Math.max(entry.reentryRound - gameState.round, 0)} rounds</button>`
             ).join('') || '<span>No retreating armies to rally.</span>'
-            : card.type === 'free-upgrade'
-            ? getFreeUpgradeTargets(player).map(({ action, unit, row, column }) =>
+            : ['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)
+            ? getFreeUpgradeTargets(player)
+                .filter(({ action }) => card.type === 'free-upgrade' ||
+                    (card.type === 'blacksmith-gift' ? action === 'armour' : action === 'castle'))
+                .map(({ action, unit, row, column }) =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(`${action}:${unit.id}`)}">${action === 'castle' ? 'Castle' : 'Armour'} · ${escapeHtml(getUnitName(unit))} · ${coordsToNotation(row, column)}</button>`).join('') ||
-                '<span>No eligible Castle or armour upgrades.</span>'
+                `<span>${card.type === 'blacksmith-gift' ? 'No eligible armour upgrades.' :
+                    card.type === 'builders-tax-cut' ? 'No eligible Castle upgrades.' :
+                        'No eligible Castle or armour upgrades.'}</span>`
             : card.type === 'harass'
             ? getHarassTargets(player).map(({ piece, row, column }) =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">Harrass one random unit · ${escapeHtml(PLAYERS[piece.player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||
                 '<span>No visible hostile pieces have an eligible unit.</span>'
-            : card.type === 'ambush-ward' || card.type === 'highground-ward'
+            : ['ambush-ward', 'highground-ward', 'inspiring-speech'].includes(card.type)
             ? '<span>Play immediately before an eligible battle roll.</span>'
             : getForceMarchTargets(player).map(({ piece, row, column }) =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">${escapeHtml(PLAYERS[player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||

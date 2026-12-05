@@ -19,16 +19,20 @@ function renderBattleLuckyCards(group, battleId, options = group ? getBattleLuck
             ? [Multiplayer.getMyIndex() + 1]
             : [...new Set(options.map(option => option.player))]
         : playerFilter;
-    const buttons = options.length
-        ? ['<span class="battle-card-hint">Eligible attackers may cancel terrain defence before the roll.</span>']
-        : [];
+    const buttons = [];
     localPlayers.forEach(player => {
-        options.filter(option => option.player === player).forEach(option => {
-            const card = gameState.luckyCards[player - 1]?.find(entry => entry.type === option.cardType);
-            if (!card) return;
-            buttons.push(`<button type="button" class="btn btn-secondary" data-battle-card="${escapeHtml(card.id)}" data-battle-id="${escapeHtml(battleId)}" data-battle-player="${player}">Player ${player}: Use ${escapeHtml(LUCKY_CARD_TYPES[card.type].label)}</button>`);
+        const playerOptions = options.filter(option => option.player === player);
+        if (!playerOptions.length) return;
+        ['inspiring-speech', 'ambush-ward', 'highground-ward'].forEach(cardType => {
+            const card = gameState.luckyCards[player - 1]?.find(entry => entry.type === cardType);
+            const eligible = playerOptions.some(option => option.cardType === cardType);
+            const reason = !card ? 'Not in your hand' : !eligible ? 'Not applicable to this battle' : '';
+            const title = `${LUCKY_CARD_TYPES[cardType].description}${reason ? ` ${reason}.` : ''}`;
+            buttons.push(`<button type="button" class="btn btn-secondary" data-battle-card="${escapeHtml(card?.id || '')}" data-battle-id="${escapeHtml(battleId)}" data-battle-player="${player}" title="${escapeHtml(title)}"${card && eligible ? '' : ' disabled'}>Player ${player}: Use ${escapeHtml(LUCKY_CARD_TYPES[cardType].label)}</button>`);
         });
     });
+    if (buttons.length) buttons.unshift(
+        '<span class="battle-card-hint">Eligible players may use battle cards before the roll.</span>');
     container.innerHTML = buttons.join('');
     container.classList.toggle('hidden', !buttons.length);
 }
@@ -103,6 +107,7 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
             entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',
             entry.terrainBonus ? battleStat('⛰', `+${Math.round(entry.terrainBonus * 100)}%`, `Terrain defence: +${Math.round(entry.terrainBonus * 100)}% added to total battle bonus; also increases casualty strength`) : '',
             entry.winBonus ? battleStat('♛', `+${Math.round(entry.winBonus * 100)}%`, `Win bonus: +${Math.round(entry.winBonus * 100)}% · King +20%, Queen/Bishop +10%. Only the increase over the original +10%/+5% bonus affects win odds, not casualty odds.`) : '',
+            entry.moralBonus ? battleStat('🗣', `+${Math.round(entry.moralBonus * 100)}%`, `Moral: +${Math.round(entry.moralBonus * 100)}% battle bonus from Inspiring Speech; affects winner odds only.`) : '',
             entry.towerDefenderBonus > 1
                 ? battleStat('♜', `+${Math.round((entry.towerDefenderBonus - 1) * 100)}%`,
                     `Stationary Tower defence +${Math.round((entry.towerDefenderBonus - 1) * 100)}% battle bonus · casualty defence ×${entry.towerDefenderBonus}; each Tower contributes 0.5 casualty base strength but counts fully for stack size`) : ''
