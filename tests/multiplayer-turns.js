@@ -2088,9 +2088,68 @@ async function run() {
     multiplayer.onNewGameRequested();
     document.getElementById('mp-count').handlers.change({ target: { value: '2' } });
 
+    multiplayer = new Function('ctx', `with (ctx) { ${source}\n return Multiplayer; }`)(ctx);
+    ctx.Multiplayer = multiplayer;
+    document.getElementById('btn-mp-create').handlers.click();
+    await Promise.resolve();
+    const originalGuest = new FakeConnection('original-guest');
+    relay.handlers.connection(originalGuest);
+    originalGuest.emit('data', { type: 'join', name: 'Original Guest' });
+    state.retreating = [[], [], [], []];
+    state.deadPieces = [[], [], [], []];
+    document.getElementById('btn-mp-generate-map').handlers.click();
+    document.getElementById('btn-mp-start').handlers.click();
+    let availableProvinces = [7];
+    ctx.getRebelJoinProvinces = () => availableProvinces;
+    ctx.settleLatePlayer = (index, province) => {
+        assert(province === 7, 'The joiner receives the available rebel province');
+        state.activePlayers[index] = true;
+        state.eliminated[index] = false;
+        availableProvinces = [];
+    };
+    const lateGuest = new FakeConnection('late-guest');
+    relay.handlers.connection(lateGuest);
+    lateGuest.emit('data', { type: 'join', name: 'Late Guest' });
+    assert(lateGuest.sent.at(-1).type === 'waiting' && !state.activePlayers[2],
+        'A late player waits without receiving a game snapshot or entering the current round');
+    const otherLateGuest = new FakeConnection('other-late-guest');
+    relay.handlers.connection(otherLateGuest);
+    otherLateGuest.emit('data', { type: 'join', name: 'Other Late Guest' });
+    lateGuest.close();
+    const lateReconnect = new FakeConnection('late-guest');
+    relay.handlers.connection(lateReconnect);
+    lateReconnect.emit('data', { type: 'join', name: 'Late Guest' });
+    assert(lateReconnect.sent.at(-1).type === 'waiting', 'A waiting player can reconnect');
+    state.eliminated[1] = true;
+    state.phase = 'RESOLVING';
+    multiplayer.beginNextRound();
+    const joinedSync = lateReconnect.sent.find(message => message.type === 'sync');
+    assert(joinedSync && joinedSync.you === 2 && joinedSync.game.activePlayers[2] &&
+        joinedSync.roster[2].name === 'Late Guest' && joinedSync.count === 3,
+        'The next planning phase activates and synchronizes the waiting player');
+    assert(otherLateGuest.sent.some(message => message.type === 'reject' && message.reason.includes('No rebel')),
+        'A queued player is rejected if the last rebel province is taken first');
+    const noProvinceGuest = new FakeConnection('no-province');
+    relay.handlers.connection(noProvinceGuest);
+    noProvinceGuest.emit('data', { type: 'join', name: 'No Province' });
+    assert(noProvinceGuest.sent.at(-1).type === 'reject',
+        'New players cannot queue when no rebel province is available');
+    availableProvinces = [7];
+    const waitingAtEnd = new FakeConnection('waiting-at-end');
+    relay.handlers.connection(waitingAtEnd);
+    waitingAtEnd.emit('data', { type: 'join', name: 'Waiting At End' });
+    state.phase = 'GAME_OVER';
+    multiplayer.onGameOver();
+    assert(waitingAtEnd.sent.at(-1).type === 'reject' && waitingAtEnd.sent.at(-1).reason.includes('ended'),
+        'Waiting players are notified when the game ends');
+    multiplayer.onNewGameRequested();
+
     document.getElementById('mp-code').value = 'ABCDE';
     document.getElementById('btn-mp-join').handlers.click();
     await Promise.resolve();
+    relay.connection.emit('data', { type: 'waiting', text: 'Waiting for the next planning phase.' });
+    assert(document.getElementById('mp-status').innerText.includes('next planning phase'),
+        'The joining client shows the waiting status');
     relay.connection.emit('data', { ...sync, started: false, game: null });
     const guestColorPicker = document.getElementById('mp-roster').children.slice(-4)[1].children.at(-1);
     assert(guestColorPicker.children.length === 16 &&

@@ -80,6 +80,7 @@ const api = vm.runInContext(`({
     queueUnmergePlan, players: PLAYERS,
     getCustomMapSignature, ensureCustomMap, refreshCustomMapPreview,
     getUnitResourceStore, refreshResourceTotals, reconcileProvinceFood, resolveProvinceFood, useLuckyCard,
+    getRebelJoinProvinces, settleLatePlayer,
     editCustomSquare, placeCustomPiece, isValidCustomMap,
     getCustomMap: () => customMapPreview?.starting
 })`, context);
@@ -469,13 +470,11 @@ async function run() {
             randomObjectives.forEach(objective => {
                 generatedKinds.add(objective.kind);
                 generatedPoints.add(Math.abs(objective.points));
-                assert(Math.abs(objective.points) >= 2 && Math.abs(objective.points) <= 6);
+                assert(objective.points >= 6 && objective.points <= 12);
                 assert(['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist'].includes(objective.kind));
                 if (objective.kind === 'defendor') {
-                    assert.equal(objective.points, 4);
                     assert(objective.completed);
                 } else if (objective.kind === 'pacifist') {
-                    assert.equal(objective.points, 6);
                     assert(objective.completed);
                 } else {
                     assert(!objective.completed);
@@ -501,15 +500,15 @@ async function run() {
             assert.deepEqual(Array.from(penalties, objective => objective.kind), [
                 'royal-death-penalty', 'royal-death-penalty', 'capital-loss-penalty'
             ]);
-            assert(penalties.every(objective => objective.points === -5 && !objective.completed),
-                'All permanent penalties start incomplete at -5 points');
+            assert(penalties.every(objective => objective.points === -6 && !objective.completed),
+                'All permanent penalties start incomplete at -6 points');
             assert.equal(state.scores[index], objectives.reduce((sum, objective) =>
                 sum + (objective.completed ? objective.points : 0), 0));
         });
     }
     context.Math.random = Math.random;
     assert.deepEqual([...generatedCounts], [6]);
-    assert.deepEqual([...generatedPoints].sort(), [2, 3, 4, 5, 6]);
+    assert.deepEqual([...generatedPoints].sort((a, b) => a - b), [6, 7, 8, 9, 10, 11, 12]);
     assert(sawRepeatedKind, 'Objective kinds can be repeated');
     for (const kind of ['expansionist', 'monopolist', 'richest', 'army', 'builder', 'homewrecker', 'clean-dynasty', 'plotter', 'defendor', 'pacifist']) {
         assert(generatedKinds.has(kind), `Expected random objective kind ${kind}`);
@@ -582,8 +581,8 @@ async function run() {
         const penalties = state.objectives[index].filter(objective =>
             objective.kind.endsWith('-penalty'));
         assert.equal(penalties.length, 3, 'Every active player gets all three permanent penalties');
-        assert(penalties.every(objective => objective.points === -5 && !objective.completed),
-            'Penalties begin incomplete and are each worth -5');
+        assert(penalties.every(objective => objective.points === -6 && !objective.completed),
+            'Penalties begin incomplete and are each worth -6');
     }
     const ownPenalties = state.objectives[0].filter(objective =>
         objective.kind.endsWith('-penalty'));
@@ -593,17 +592,17 @@ async function run() {
     const kingUnitToLose = ownKing.contents.find(unit => unit.player === 1 && unit.type === 'k');
     ownKing.contents = ownKing.contents.filter(unit => unit !== kingUnitToLose);
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], -5, 'Losing any starting King applies one permanent penalty');
+    assert.equal(state.scores[0], -6, 'Losing any starting King applies one permanent penalty');
     const ownQueen = state.board.flat().find(piece =>
         piece?.contents.some(unit => unit.player === 1 && unit.type === 'q'));
     const queenUnitToLose = ownQueen.contents.find(unit => unit.player === 1 && unit.type === 'q');
     ownQueen.contents = ownQueen.contents.filter(unit => unit !== queenUnitToLose);
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], -10, 'Losing the starting Queen applies its separate penalty');
+    assert.equal(state.scores[0], -12, 'Losing the starting Queen applies its separate penalty');
     ownKing.contents.push(kingUnitToLose);
     ownQueen.contents.push(queenUnitToLose);
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], -10, 'Royal death penalties remain after the units are restored');
+    assert.equal(state.scores[0], -12, 'Royal death penalties remain after the units are restored');
 
     start();
     api.initializeObjectives();
@@ -612,7 +611,7 @@ async function run() {
     state.objectives = [[capitalPenalty], [], [], []];
     api.recordDefendorCastleLoss(1, capitalPenalty.castleId);
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], -5,
+    assert.equal(state.scores[0], -6,
         'The capital loss penalty remains even if the capital is recaptured before scoring');
 
     start();
@@ -628,13 +627,14 @@ async function run() {
     removeType(1, 'r');
     api.initializeObjectives();
     assert.equal(state.objectives[0].filter(objective => objective.kind === 'defendor').length, 1);
-    assert.equal(state.objectives[0].find(objective => objective.kind === 'defendor').points, 4);
+    const defendor = state.objectives[0].find(objective => objective.kind === 'defendor');
+    assert(defendor.points >= 6 && defendor.points <= 12);
     assert.equal(state.scores[0], state.objectives[0].reduce((score, objective) =>
         score + (objective.completed ? objective.points : 0), 0),
     'Completed objectives score immediately, even for a starting Horde');
     state.objectives[0] = state.objectives[0].filter(objective => objective.kind === 'defendor');
     api.updateObjectiveScores();
-    assert.equal(state.scores[0], 4);
+    assert.equal(state.scores[0], defendor.points);
     api.recordDefendorCastleLoss(1);
     api.updateObjectiveScores();
     assert.equal(state.scores[0], 0, 'One castle loss permanently fails Defendor');
@@ -2029,6 +2029,63 @@ async function run() {
         'The held hill bonus must survive the real same-player merge');
     assert.equal(displayedBattle.candidates.find(candidate => candidate.player === 2).terrainBonus, 0,
         'Arriving attackers must not receive the hill bonus');
+    start();
+    api.initializeMissions();
+    state.round = 5;
+    state.board[8][8] = { id: 'rebel-castle', player: 0, type: 'r', contents: [
+        { id: 'rebel-tower', castleId: 'original-tower', player: 0, type: 'r', name: 'Old tower', gate: [0, 1],
+            resourceStockpile: { gold: 4 } },
+        { id: 'garrison', player: 0, type: 'p', name: 'Rebel' },
+        { id: 'prisoner', player: 0, originalPlayer: 2, prisonerOf: 0, type: 'n', name: 'Prisoner' }
+    ] };
+    state.board[8][8] = [state.board[8][8], { id: 'visiting-army', player: 1, type: 'n', contents: [
+        { id: 'visitor', player: 1, type: 'n', name: 'Visitor' }
+    ] }];
+    state.board[8][9] = { id: 'second-castle', player: 0, type: 'r', contents: [
+        { id: 'second-tower', player: 0, type: 'r', name: 'Second tower', gate: [1, 0] }
+    ] };
+    state.board[9][8] = { id: 'rebel-roamer', player: 0, type: 'p', contents: [
+        { id: 'roamer', player: 0, type: 'p', name: 'Rebel' }
+    ] };
+    state.board[9][9] = { id: 'besieger', player: 1, type: 'p', contents: [
+        { id: 'besieger-unit', player: 1, type: 'p', name: 'Besieger' }
+    ] };
+    state.sieges = [{ id: 'siege', towerSquare: [8, 8], towerTimer: 2,
+        attackers: [{ pieceId: 'besieger', player: 1, sourceSquare: [9, 9], timer: 1 }] }];
+    state.board[0][1] = { id: 'contested-rebel', player: 0, type: 'r', contents: [
+        { id: 'contested-tower', player: 0, type: 'r', name: 'Rebel tower' }
+    ] };
+    const oldObjectives = JSON.stringify(state.objectives.slice(0, 2));
+    const oldMissions = JSON.stringify(state.missionBatches.slice(0, 2));
+    const oldScores = JSON.stringify(state.scores.slice(0, 2));
+    assert(api.getRebelJoinProvinces().includes(10));
+    assert(!api.getRebelJoinProvinces().includes(0), 'A contested province is not rebel-owned');
+    api.settleLatePlayer(2, 10);
+    assert.equal(state.board[8][8][0].player, 3);
+    assert.equal(state.board[8][8][1].id, 'visiting-army');
+    assert.equal(state.board[8][9].player, 3);
+    assert.equal(state.board[9][8], null);
+    assert.equal(state.board[9][9].id, 'besieger');
+    assert.equal(state.sieges[0].attackers[0].pieceId, 'besieger');
+    assert.equal(state.retreating[1].at(-1).contents[0].id, 'prisoner');
+    assert(state.retreating[1].at(-1).released, 'Prisoners are released without loss');
+    assert.deepEqual(Array.from(state.board[8][8][0].contents.map(unit => unit.type)).sort(),
+        ['b', 'k', 'n', 'p', 'p', 'q', 'r']);
+    assert.equal(state.board[8][8][0].contents[0].resourceStockpile.gold, 4);
+    assert.equal(state.capitalTowerIds[2], 'rebel-tower');
+    assert.equal(state.board[8][8][0].contents[0].castleId, 'original-tower');
+    assert.equal(state.objectives[2].find(objective => objective.kind === 'capital-loss-penalty').castleId,
+        'original-tower');
+    assert.equal(state.provinceFood[10], 6);
+    api.reconcileCapitals();
+    assert.equal(state.capitalTowerIds[2], 'rebel-tower', 'A shared castle square retains the capital');
+    assert.equal(state.objectives[2].length, 6);
+    assert.equal(state.missionBatches[2].startRound, 5);
+    assert.equal(state.missionBatches[2].expiresRound, 12);
+    assert.equal(JSON.stringify(state.objectives.slice(0, 2)), oldObjectives);
+    assert.equal(JSON.stringify(state.missionBatches.slice(0, 2)), oldMissions);
+    assert.equal(JSON.stringify(state.scores.slice(0, 2)), oldScores);
+    assert(!api.getRebelJoinProvinces().includes(10));
     console.log('Objective rules, capture, privacy and round-resolution checks passed');
 }
 run().catch(error => {

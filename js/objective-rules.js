@@ -1,13 +1,15 @@
-function initializeObjectives() {
+function initializeObjectives(playerIndex = null) {
     const castlesByPlayer = PLAYERS.map(() => []);
     gameState.board.forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
             if (piece.player === REBEL_PLAYER_ID) return;
+            if (playerIndex !== null && piece.player !== playerIndex + 1) return;
             const contents = getPieceContents(piece);
             piece.contents = contents;
             contents.filter(unit => getUnitType(unit) === 'r').forEach(castle => {
                 const castles = castlesByPlayer[piece.player - 1];
-                castle.castleId = castle.id;
+                if (playerIndex === null) castle.castleId = castle.id;
+                else castle.castleId ||= castle.id;
                 castle.castleSquare = [r, c];
                 castle.castleLetter = String.fromCharCode(65 + castles.length);
                 castle.castleLabel = `${PLAYERS[piece.player - 1].name} castle ${castle.castleLetter} (${coordsToNotation(r, c)})`;
@@ -30,9 +32,11 @@ function initializeObjectives() {
             getPieceContents({ player: entry.player || index + 1, contents: entry.contents }).forEach(add)));
         return [...royals.values()];
     };
-    gameState.scores = Array(PLAYERS.length).fill(0);
-    let pacifistAssigned = false;
-    gameState.objectives = PLAYERS.map((_, index) => {
+    if (playerIndex === null) gameState.scores = Array(PLAYERS.length).fill(0);
+    let pacifistAssigned = playerIndex !== null && gameState.objectives.some((objectives, index) =>
+        index !== playerIndex && objectives.some(objective => objective.kind === 'pacifist'));
+    const assigned = PLAYERS.map((_, index) => {
+        if (playerIndex !== null && index !== playerIndex) return gameState.objectives[index];
         if (!gameState.activePlayers[index]) return [];
         const royalUnits = getRoyalUnits(index + 1);
         const opponents = PLAYERS.filter(player =>
@@ -71,9 +75,8 @@ function initializeObjectives() {
         while (objectives.length < 3) {
             const choice = choose(choices);
             const objective = choice();
-            const points = 2 + Math.floor(Math.random() * 5);
-            objectives.push({ ...objective, points: objective.kind === 'defendor' ? 4 :
-                objective.kind === 'pacifist' ? 6 : points,
+            const points = 6 + Math.floor(Math.random() * 7);
+            objectives.push({ ...objective, points,
                 completed: objective.kind === 'defendor' || objective.kind === 'pacifist' });
             if (objective.kind === 'defendor') choices.splice(choices.indexOf(choice), 1);
             if (objective.kind === 'pacifist') {
@@ -93,7 +96,7 @@ function initializeObjectives() {
                 royalType: 'k',
                 unitIds: royalUnits.filter(unit => unit.type === 'k').map(unit => unit.id),
                 label: 'Your King dies',
-                points: -5,
+                points: -6,
                 completed: false
             },
             {
@@ -101,21 +104,24 @@ function initializeObjectives() {
                 royalType: 'q',
                 unitIds: royalUnits.filter(unit => unit.type === 'q').map(unit => unit.id),
                 label: 'Your Queen dies',
-                points: -5,
+                points: -6,
                 completed: false
             },
             {
                 kind: 'capital-loss-penalty',
-                castleId: gameState.capitalTowerIds[index],
+                castleId: castlesByPlayer[index].find(castle =>
+                    castle.id === gameState.capitalTowerIds[index])?.castleId ?? gameState.capitalTowerIds[index],
                 label: 'You lose your capital',
-                points: -5,
+                points: -6,
                 completed: false
             }
         );
         return objectives;
     });
-    gameState.scores = gameState.objectives.map(objectives =>
-        objectives.reduce((score, objective) => score + (objective.completed ? objective.points : 0), 0));
+    gameState.objectives = assigned;
+    gameState.scores = gameState.objectives.map((objectives, index) =>
+        playerIndex !== null && index !== playerIndex ? gameState.scores[index] :
+            objectives.reduce((score, objective) => score + (objective.completed ? objective.points : 0), 0));
 }
 
 function recordPacifistAttack(attacker, defender) {

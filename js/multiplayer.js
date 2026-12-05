@@ -84,6 +84,11 @@ const Multiplayer = (() => {
     }
 
     function generateLobbyMapPreview() {
+        if (m.count > getStartingPlayerLimit($('mp-setup-mode').value,
+            Number($('mp-starting-province-count').value))) {
+            setStatus('Change the starting settings to accommodate all players before generating a map.', true);
+            return;
+        }
         const custom = $('mp-setup-mode').value === 'custom';
         if (custom && !m.setupBoard) {
             $('mp-map-preview-status').innerText = 'Configure and confirm custom placement before previewing its map.';
@@ -252,7 +257,7 @@ const Multiplayer = (() => {
             const seed = $('mp-map-seed').value.trim();
             const previewReady = seed && m.mapPreviewSignature === lobbyMapSignature(seed);
             const needsCustomSetup = $('mp-setup-mode').value === 'custom' && !m.setupBoard;
-            $('btn-mp-start').disabled = !ready || (!previewReady && !needsCustomSetup);
+            $('btn-mp-start').disabled = m.count > maxPlayers || !ready || (!previewReady && !needsCustomSetup);
             if (needsCustomSetup) {
                 $('btn-mp-generate-map').disabled = true;
                 $('mp-map-preview-status').innerText = 'Configure custom placement before previewing its map.';
@@ -367,7 +372,7 @@ const Multiplayer = (() => {
     }
 
     function rosterFromSlots() {
-        return m.slots.map((slot, index) => slot ? {
+        return m.slots.map((slot, index) => slot && !slot.pending ? {
             name: slot.name, connected: slot.connected,
             bot: Boolean(slot.bot), userId: index === 0 ? m.peer.userId : slot.token || null
         } : null);
@@ -424,6 +429,7 @@ const Multiplayer = (() => {
         }
         const index = conn._slot;
         if (index === undefined || !m.slots[index] || m.slots[index].conn !== conn) return;
+        if (m.slots[index].pending) return;
         if (message.type === 'color') {
             changePlayerColor(index, message.color);
             return;
@@ -568,12 +574,21 @@ const Multiplayer = (() => {
             if (!m.started) m.slots[index].name = name;
             if (previous && previous !== conn) previous.close();
         } else {
-            if (m.started) return rejectConnection(conn, 'That game has already started.');
-            index = m.slots.findIndex((slot, i) => i < m.count && !slot);
+            if (m.started && gameState.phase === 'GAME_OVER') {
+                return rejectConnection(conn, 'That game has already ended.');
+            }
+            if (m.started && !getRebelJoinProvinces().length) {
+                return rejectConnection(conn, 'No rebel province is available for a new player.');
+            }
+            index = m.slots.findIndex((slot, i) => !slot && (m.started || i < m.count));
             if (index < 0) return rejectConnection(conn, 'This room is full.');
-            m.slots[index] = { name, token, conn, connected: true };
+            m.slots[index] = { name, token, conn, connected: true, pending: m.started };
         }
         conn._slot = index;
+        if (m.slots[index].pending) {
+            send(conn, { type: 'waiting', text: 'Waiting for the next planning phase to join the game.' });
+            return;
+        }
         m.roster = rosterFromSlots();
         syncTo(index);
         sendLogTo(index);
@@ -592,9 +607,38 @@ const Multiplayer = (() => {
         } else {
             m.slots[index] = null;
         }
+
         m.roster = rosterFromSlots();
         broadcastSync();
         if (m.started) updatePlayerCards(); else renderLobby();
+    }
+
+    function rejectWaitingPlayers(reason) {
+        m.slots.forEach((slot, index) => {
+            if (!slot?.pending) return;
+            m.slots[index] = null;
+            if (slot.conn) rejectConnection(slot.conn, reason);
+        });
+    }
+
+    function admitWaitingPlayers() {
+        if (!isHost() || !m.started) return;
+        m.slots.forEach((slot, index) => {
+            if (!slot?.pending) return;
+            const provinces = getRebelJoinProvinces();
+            if (!provinces.length) {
+                m.slots[index] = null;
+                if (slot.conn) rejectConnection(slot.conn, 'No rebel province remains; you could not join.');
+                return;
+            }
+            const province = provinces[Math.floor(Math.random() * provinces.length)];
+            PLAYERS[index].name = slot.name;
+            settleLatePlayer(index, province);
+            slot.pending = false;
+            m.count = Math.max(m.count, index + 1);
+            sendLogTo(index);
+        });
+        m.roster = rosterFromSlots();
     }
 
     function sanitizePlan(index, plan) {
@@ -693,6 +737,11 @@ const Multiplayer = (() => {
 
     function startMatch() {
         if (!isHost() || m.started) return;
+        if (m.count > getStartingPlayerLimit($('mp-setup-mode').value,
+            Number($('mp-starting-province-count').value))) {
+            setStatus('Change the starting settings to accommodate all players.', true);
+            return;
+        }
         const thresholds = readScoreThresholds('mp-');
         if (!thresholds) {
             setStatus('Enter valid whole-number victory and defeat scores before starting.', true);
@@ -1427,16 +1476,19 @@ const Multiplayer = (() => {
         gameState.turnIndex = m.myIndex;
         gameState.lockedPieceIds = new Set();
         gameState.phase = gameState.eliminated[m.myIndex] ? 'COMMITTED' : 'PLANNING';
+        admitWaitingPlayers();
         for (let index = 0; index < PLAYERS.length; index++) refreshMovementPaths(index + 1);
         PlanningTimer.start();
         clearTransientUi();
         hintTextEl.innerText = 'New round! Plan your moves, then press Commit Plans.';
         updatePlayerCards();
         renderBoard();
+        syncNow();
         checkAllCommitted();
     }
 
     function onGameOver() {
+        if (isHost()) rejectWaitingPlayers('The game ended before you could join.');
         btnGameOverRestart.classList.toggle('hidden', !isHost());
         if (isHost()) btnGameOverRestart.innerText = 'Back to Lobby';
         updatePlayerCards();
@@ -1444,6 +1496,7 @@ const Multiplayer = (() => {
     }
 
     function returnToLobby() {
+        rejectWaitingPlayers('The host returned to the lobby before you could join.');
         PlanningTimer.stop();
         clearTimeout(m.mercenaryTimer);
         m.mercenaryTimer = null;
@@ -1581,7 +1634,7 @@ const Multiplayer = (() => {
     }
 
     function broadcastSync(noRender = false) {
-        m.slots.forEach((slot, index) => { if (slot && slot.conn) syncTo(index, noRender); });
+        m.slots.forEach((slot, index) => { if (slot && !slot.pending && slot.conn) syncTo(index, noRender); });
     }
 
     function syncNow() {
@@ -1615,7 +1668,7 @@ const Multiplayer = (() => {
     }
 
     function broadcastToClients(message) {
-        m.slots.forEach(slot => { if (slot && slot.conn) send(slot.conn, message); });
+        m.slots.forEach(slot => { if (slot && !slot.pending && slot.conn) send(slot.conn, message); });
     }
 
     function broadcastResolutionStart(moves) {
@@ -1756,6 +1809,9 @@ const Multiplayer = (() => {
             m.role = null;
             $('btn-mp-join').disabled = false;
             setStatus(message.reason, true);
+        } else if (message.type === 'waiting') {
+            m.joined = true;
+            setStatus(message.text);
         } else if (message.type === 'sync') {
             clearTimeout(m.retryTimer);
             m.retryTimer = null;
@@ -2538,6 +2594,7 @@ const Multiplayer = (() => {
         onBoardRendered,
         broadcastResolutionStart,
         beginNextRound,
+        admitWaitingPlayers,
         advanceInterceptRound,
         onGameOver,
         onNewGameRequested,

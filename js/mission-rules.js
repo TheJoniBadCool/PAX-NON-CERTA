@@ -70,7 +70,7 @@ function initializeMissions() {
     issueMissionBatches(1);
 }
 
-function issueMissionBatches(startRound, random = Math.random) {
+function issueMissionBatches(startRound, random = Math.random, playerIndex = null) {
     const choose = list => list[Math.floor(random() * list.length)];
     const scores = [...gameState.scores];
     const units = getMissionBoardUnits();
@@ -107,6 +107,7 @@ function issueMissionBatches(startRound, random = Math.random) {
         });
     });
     gameState.activePlayers.forEach((active, index) => {
+        if (playerIndex !== null && index !== playerIndex) return;
         if (!active || gameState.eliminated[index]) return;
         const player = index + 1;
         const opponents = PLAYERS.filter(other => other.id !== player &&
@@ -348,7 +349,8 @@ function issueMissionBatches(startRound, random = Math.random) {
         }) : [];
         gameState.missionBatches[index] = {
             ...batch,
-            startRound, expiresRound: startRound + MISSION_BATCH_ROUNDS - 1,
+            startRound, expiresRound: playerIndex === null ? startRound + MISSION_BATCH_ROUNDS - 1 :
+                Math.ceil(startRound / MISSION_BATCH_ROUNDS) * MISSION_BATCH_ROUNDS,
             missions: [...newMissions, ...(batch?.missions || [])],
             completedMissions: batch?.completedMissions || [],
             completedThisCycle: 0,

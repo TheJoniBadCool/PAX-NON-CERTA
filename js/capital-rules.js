@@ -1,9 +1,9 @@
 function getOwnedCapitalTowers(player) {
-    return gameState.board.flatMap(row => row.flatMap(piece => {
+    return gameState.board.flatMap(row => row.flatMap(square => getSquarePieces(square).flatMap(piece => {
         if (!piece || piece.player !== player) return [];
         return getPieceContents(piece).filter(unit =>
             getUnitType(unit) === 'r' && !isPrisoner(unit));
-    }));
+    })));
 }
 
 function initializeCapitals(random = Math.random) {

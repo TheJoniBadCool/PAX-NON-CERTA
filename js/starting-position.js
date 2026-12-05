@@ -70,6 +70,64 @@ function allStartingProvincesConfirmed() {
     return gameState.activePlayers.every((active, index) => !active || gameState.startingConfirmed[index]);
 }
 
+function getRebelJoinProvinces() {
+    const owners = Array.from({ length: 16 }, () => new Set());
+    gameState.board.forEach((row, r) => row.forEach((square, c) =>
+        getSquarePieces(square).forEach(piece => {
+            if (isTowerPiece(piece)) owners[getProvinceIndex(r, c, gameState.boardSize)].add(piece.player);
+        })));
+    return owners.flatMap((players, province) =>
+        players.size === 1 && players.has(REBEL_PLAYER_ID) ? [province] : []);
+}
+
+function settleLatePlayer(index, province) {
+    if (gameState.activePlayers[index] || !getRebelJoinProvinces().includes(province)) {
+        throw new Error('The player slot or rebel province is no longer available.');
+    }
+    const army = createPlayerCastle(index, Math.random, gameState.progressionMode, 'default');
+    const troops = getPieceContents(army).filter(unit => getUnitType(unit) !== 'r');
+    let capital = null;
+    gameState.board.forEach((row, r) => row.forEach((square, c) => {
+        if (getProvinceIndex(r, c, gameState.boardSize) !== province) return;
+        const pieces = getSquarePieces(square).flatMap(piece => {
+            if (piece.player !== REBEL_PLAYER_ID) return [piece];
+            const contents = getPieceContents(piece);
+            const towers = contents.filter(unit => getUnitType(unit) === 'r' && !isPrisoner(unit));
+            const occupants = contents.filter(unit => !towers.includes(unit));
+            occupants.filter(isPrisoner).forEach(unit => {
+                const owner = unit.originalPlayer ?? unit.player;
+                if (owner !== REBEL_PLAYER_ID) queueRetreat(owner, [restorePrisoner(unit)], [r, c], true);
+            });
+            occupants.filter(unit => !isPrisoner(unit) && unit.player !== REBEL_PLAYER_ID)
+                .forEach(unit => queueRetreat(unit.player, [unit], [r, c]));
+            if (!towers.length) return [];
+            piece.player = index + 1;
+            piece.contents = towers.map(unit => ({ ...unit, player: index + 1 }));
+            piece.type = 'r';
+            delete piece.isGray;
+            if (!capital) {
+                capital = piece.contents[0];
+                piece.contents.push(...troops);
+            }
+            return [piece];
+        });
+        setPiecesAt(r, c, pieces);
+    }));
+    if (!capital) throw new Error('The rebel province has no castle.');
+    gameState.activePlayers[index] = true;
+    gameState.eliminated[index] = false;
+    gameState.capitalTowerIds[index] = capital.id;
+    gameState.horde[index] = false;
+    gameState.startingProvinces[index] = province;
+    gameState.startingProvinceExtras[index] = [];
+    gameState.startingConfirmed[index] = true;
+    reconcileProvinceFood();
+    refreshResourceTotals();
+    initializeObjectives(index);
+    issueMissionBatches(gameState.round, Math.random, index);
+    logAction(`${PLAYERS[index].name} joined in province ${province + 1}.`);
+}
+
 function applyStartingProvinces() {
     const provinces = gameState.activePlayers.flatMap((active, index) =>
         active ? getStartingProvinceChoices(index) : []);
@@ -191,6 +249,7 @@ function finishStartingPositionSelection() {
     applyStartingProvinces();
     initializeObjectives();
     if (typeof initializeMissions === 'function') initializeMissions();
+    if (gameState.multiplayer && Multiplayer.isHost()) Multiplayer.admitWaitingPlayers();
     PlanningTimer.start();
     renderStartingPositionSelection();
     updatePlayerCards();

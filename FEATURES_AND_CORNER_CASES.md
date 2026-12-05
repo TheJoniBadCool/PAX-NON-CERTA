@@ -941,11 +941,11 @@ chess rules.
 - Each active player receives three randomly assigned permanent
   objectives, drawn from Expansionist, Monopolist, Richest, Powerful, Builder,
   Homewrecker, Clean dynasty, Plotter, Defendor, and Pacifist. Repetitions are
-  possible except Defendor and Pacifist; Defendor is worth exactly +4 points,
-  Pacifist is worth +6, and the other objectives are worth +2 to +6 points.
+  possible except Defendor and Pacifist. Every main objective, including
+  Defendor and Pacifist, is worth +6 to +12 points.
 - Every active player also always has three permanent penalties: losing any
   starting King, losing any starting Queen, and losing their initially assigned
-  capital each costs 5 points. These penalties apply once and remain after a
+  capital each costs 6 points. These penalties apply once and remain after a
   royal is restored or a capital is recaptured, including if recapture happens
   in the same round. In custom setups, a missing
   starting royal or capital leaves that penalty present but impossible to trigger.
@@ -976,14 +976,16 @@ chess rules.
   must all meet that condition; a royal held by another player does not count.
   It is unavailable when no opponent starts with both royal types. Points are
   revoked if an applicable royal is released or held by another player.
-- Defendor starts completed and contributes +4 points. Losing any Castle the
-  player owns, including one acquired later, to another player or to hunger
-  rebellion permanently fails it. Recapturing the Castle does not restore the
-  points; losing one Castle is enough even if the player owns others.
+- Defendor starts completed and contributes its assigned +6 to +12 points.
+  Losing any Castle the player owns, including one acquired later, to another
+  player or to hunger rebellion permanently fails it. Recapturing the Castle
+  does not restore the points; losing one Castle is enough even if the player
+  owns others.
 - Pacifist is assigned to at most one player per game, never alongside
-  Homewrecker. It starts completed and contributes +6 points. Attacking a
-  visible stationary enemy or starting a siege on a player's Tower permanently
-  fails it. Fighting rebels, defending (including a sally), simultaneous
+  Homewrecker. It starts completed and contributes its assigned +6 to +12
+  points. Attacking a visible stationary enemy or starting a siege on a
+  player's Tower permanently fails it. Fighting rebels, defending (including
+  a sally), simultaneous
   collisions and swaps, and encountering enemies concealed by fog or forest
   do not fail it. A Tower remains visible even if its garrison is concealed.
 - Kings and Queens in stacks, prisoner custody, or retreat queues count as alive.
