@@ -35,8 +35,10 @@ function assertAssignment() {
 
 assert(JSON.stringify(PLAYER_COLORS) === JSON.stringify([
     '#F5222D', '#155EEF', '#16A34A', '#FFD600', '#FF7900', '#8B2BE2', '#800020', '#00CFE8',
-    '#85451F', '#A8E600', '#006B54', '#FFFFFF', '#FA8072', '#4030B5', '#FFB36B', '#737D00'
+    '#85451F', '#A8E600', '#006B54', '#E500A4', '#FA8072', '#4030B5', '#FFB36B', '#737D00'
 ]), 'The palette must exactly match the requested sixteen colors');
+assert(PLAYER_COLOR_NAMES[11] === 'Magenta' && PLAYERS[11].name === 'Magenta',
+    'The replacement color and its default player name must be Magenta');
 
 randomizePlayerColors();
 assertAssignment();

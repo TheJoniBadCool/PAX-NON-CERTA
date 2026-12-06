@@ -12,12 +12,12 @@ const PIECE_SVGS = {
 const PLAYER_COLORS = [
     '#F5222D', '#155EEF', '#16A34A', '#FFD600',
     '#FF7900', '#8B2BE2', '#800020', '#00CFE8',
-    '#85451F', '#A8E600', '#006B54', '#FFFFFF',
+    '#85451F', '#A8E600', '#006B54', '#E500A4',
     '#FA8072', '#4030B5', '#FFB36B', '#737D00'
 ];
 const PLAYER_COLOR_NAMES = [
     'Red', 'Blue', 'Green', 'Yellow', 'Orange', 'Violet', 'Burgundy', 'Cyan',
-    'Brown', 'Lime', 'Deep Green', 'White', 'Salmon', 'Indigo', 'Peach', 'Olive'
+    'Brown', 'Lime', 'Deep Green', 'Magenta', 'Salmon', 'Indigo', 'Peach', 'Olive'
 ];
 const PLAYERS = PLAYER_COLORS.map((color, index) => ({
     id: index + 1, name: PLAYER_COLOR_NAMES[index], colorName: PLAYER_COLOR_NAMES[index],
