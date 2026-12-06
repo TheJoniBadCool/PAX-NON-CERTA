@@ -2383,6 +2383,10 @@
                                 isSiege,
                                 battleRolls
                             );
+                            if (survivor.player === REBEL_PLAYER_ID && cand.player !== REBEL_PLAYER_ID) {
+                                result.captured.push(...result.casualties);
+                                result.casualties = [];
+                            }
                             eliminateDefeatedRebels(result, () => true, battleRolls);
                             candidateResults.set(cand.pieceId, result);
                             const retained = [];
@@ -2429,15 +2433,7 @@
                         recordDeadPieces(gameState, [...candidateResults.values()].flatMap(result => result.casualties));
                         const capturedUnits = [...candidateResults.values()].flatMap(result => result.captured);
                         if (survivor.player === REBEL_PLAYER_ID) {
-                            capturedUnits.forEach(unit => {
-                                const captive = {
-                                    ...unit,
-                                    originalPlayer: unit.originalPlayer ?? unit.player,
-                                    player: REBEL_PLAYER_ID,
-                                    prisonerOf: REBEL_PLAYER_ID
-                                };
-                                addCapturedUnit(REBEL_PLAYER_ID, captive, destination);
-                            });
+                            addRebelCaptives(capturedUnits, destination);
                         } else {
                             beginCaptureChoices(survivor.player,
                                 capturedUnits.filter(unit => unit.player !== REBEL_PLAYER_ID || isPrisoner(unit))
@@ -2574,7 +2570,11 @@
                                 false,
                                 battleRolls
                             );
-                            eliminateDefeatedRebels(result, () => !candidate.isSallyDefender, battleRolls);
+                            if (survivor.player === REBEL_PLAYER_ID && candidate.player !== REBEL_PLAYER_ID) {
+                                result.captured.push(...result.casualties);
+                                result.casualties = [];
+                            }
+                            eliminateDefeatedRebels(result, () => true, battleRolls);
                             candidateResults.set(candidate.pieceId, result);
                         });
 
@@ -2629,8 +2629,12 @@
                             transferStoredUnitResources([survivor.player], unit)));
                         recordDeadPieces(gameState, [...candidateResults.values()].flatMap(result => result.casualties));
                         const capturedUnits = [...candidateResults.values()].flatMap(result => result.captured);
-                        beginCaptureChoices(survivor.player, capturedUnits,
-                            survivor.isSallyAttacker ? survivor.from : group.targetSquare);
+                        const captureDestination = survivor.isSallyAttacker ? survivor.from : group.targetSquare;
+                        if (survivor.player === REBEL_PLAYER_ID) {
+                            addRebelCaptives(capturedUnits, captureDestination);
+                        } else {
+                            beginCaptureChoices(survivor.player, capturedUnits, captureDestination);
+                        }
                         renderCaptureChoices();
                         renderBattleCandidates(group, candidateResults);
                         const casualtyCount = [...candidateResults.values()]

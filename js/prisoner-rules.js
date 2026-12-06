@@ -102,6 +102,18 @@ function beginCaptureChoices(player, contents, destination, recipient = null) {
     }
 }
 
+function addRebelCaptives(contents, destination) {
+    contents.forEach(unit => {
+        addCapturedUnit(REBEL_PLAYER_ID, {
+            ...unit,
+            originalPlayer: unit.originalPlayer ?? unit.player,
+            player: REBEL_PLAYER_ID,
+            prisonerOf: REBEL_PLAYER_ID,
+            prisonerSinceRound: gameState.round
+        }, destination);
+    });
+}
+
 function decideCapture(player, captureId, unitId, fate) {
     const pending = gameState.pendingCapture;
     if (gameState.phase !== 'RESOLVING' || !pending || pending.player !== player ||

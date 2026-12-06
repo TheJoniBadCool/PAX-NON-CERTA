@@ -111,6 +111,84 @@ async function run() {
         elements.get('btn-proceed-battle').onclick();
         await battle.result;
     }
+
+    reset();
+    const fleeingPlayer = { ...piece(1, [
+        unit(1, 'p', 'rebel-battle-captured'),
+        unit(1, 'p', 'rebel-battle-routed')
+    ]), from: [8, 7], to: [8, 8] };
+    const winningRebels = { ...piece(0, [unit(0, 'p', 'rebel-winner')]),
+        from: [8, 8], to: [8, 8], isStationary: true };
+    state.board[8][7] = fleeingPlayer;
+    state.board[8][8] = winningRebels;
+    const rebelBattleRolls = [0.999, 0.99, 0, 0.99];
+    context.Math.random = () => rebelBattleRolls.shift() ?? 0.99;
+    const rebelBattle = await fight([fleeingPlayer, winningRebels]);
+    const rebelCaptives = state.board[8][8].contents.filter(entry => entry.prisonerOf === 0);
+    assert.equal(rebelCaptives.length, 1, 'Rebel victories must automatically make captured units prisoners');
+    assert.equal(rebelCaptives[0].id, 'rebel-battle-captured');
+    assert.equal(rebelCaptives[0].originalPlayer, 1);
+    assert.equal(state.pendingCapture, null, 'Rebel captures must not wait for a fate decision');
+    assert.equal(state.deadPieces[0].length, 0, 'Rebel victories must not kill player units');
+    assert.equal(state.retreating[0][0].contents[0].id, 'rebel-battle-routed',
+        'Player survivors must be routed after a rebel victory');
+    elements.get('btn-proceed-battle').onclick();
+    await rebelBattle.result;
+
+    reset();
+    const victoriousPlayer = { ...piece(1, ['n', 'k', 'q', 'b'].map(type =>
+        unit(1, type, `player-${type}`))), from: [8, 7], to: [8, 8] };
+    const defeatedRebels = { ...piece(0, [unit(0, 'p', 'defeated-rebel')]),
+        from: [8, 8], to: [8, 8], isStationary: true };
+    state.board[8][7] = victoriousPlayer;
+    state.board[8][8] = defeatedRebels;
+    const playerBattleRolls = [0, 0.99, 0.99, 0.99, 0.99, 0.99];
+    context.Math.random = () => playerBattleRolls.shift() ?? 0.99;
+    const playerBattle = await fight([victoriousPlayer, defeatedRebels]);
+    assert(!state.board.flat().some(square => square?.contents?.some(entry =>
+        entry.id === 'defeated-rebel')), 'Player victories must eliminate defeated rebel troops');
+    assert(!state.retreating.flat().some(army => army.contents.some(entry =>
+        entry.id === 'defeated-rebel')), 'Defeated rebel troops must not route away');
+    elements.get('btn-proceed-battle').onclick();
+    await playerBattle.result;
+
+    reset();
+    const sallyAttacker = { ...piece(1, [unit(1, 'p', 'sally-captured')]),
+        from: [8, 9], to: [8, 9], isSallyAttacker: true };
+    const rebelTower = piece(0, [unit(0, 'r', 'rebel-tower'), unit(0, 'p', 'rebel-guard')], 'rebel-tower');
+    const rebelSallyDefender = { ...piece(0, [unit(0, 'p', 'rebel-guard')]),
+        from: [8, 8], to: [8, 8], isSallyDefender: true };
+    state.board[8][8] = rebelTower;
+    state.board[8][9] = sallyAttacker;
+    const sallyBattleRolls = [0.75, 0.99, 0];
+    context.Math.random = () => sallyBattleRolls.shift() ?? 0.99;
+    const rebelSallyBattle = await fight([sallyAttacker, rebelSallyDefender], [8, 8], true);
+    assert.equal(state.pendingCapture, null, 'Rebel Sally victories must not prompt capture decisions');
+    assert(state.board[8][8].contents.some(entry =>
+        entry.id === 'sally-captured' && entry.prisonerOf === 0));
+    assert.equal(state.deadPieces[0].length, 0, 'Rebel Sally victories must not kill player units');
+    elements.get('btn-proceed-battle').onclick();
+    await rebelSallyBattle.result;
+
+    reset();
+    const winningSallyAttacker = { ...piece(1, [unit(1, 'p', 'winning-sally-attacker')]),
+        from: [8, 9], to: [8, 9], isSallyAttacker: true };
+    const rebelDefenderTower = piece(0, [
+        unit(0, 'r', 'rebel-sally-tower'), unit(0, 'p', 'defeated-sally-rebel')
+    ], 'rebel-sally-tower');
+    const defeatedSallyDefender = { ...piece(0, [unit(0, 'p', 'defeated-sally-rebel')]),
+        from: [8, 8], to: [8, 8], isSallyDefender: true };
+    state.board[8][8] = rebelDefenderTower;
+    state.board[8][9] = winningSallyAttacker;
+    const winningSallyRolls = [0, 0.99, 0.99];
+    context.Math.random = () => winningSallyRolls.shift() ?? 0.99;
+    const winningSallyBattle = await fight([winningSallyAttacker, defeatedSallyDefender], [8, 8], true);
+    assert(!state.board.flat().some(square => square?.contents?.some(entry =>
+        entry.id === 'defeated-sally-rebel')), 'Sally victories must eliminate defeated rebel troops');
+    assert.equal(state.pendingCapture, null);
+    elements.get('btn-proceed-battle').onclick();
+    await winningSallyBattle.result;
+
     reset();
     const prisoner = captive();
     const fighter = unit(1, 'q', 'fighter');
