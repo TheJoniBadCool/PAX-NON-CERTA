@@ -19,7 +19,7 @@ const api = vm.runInContext(`const gameState = new GameState(); ({
     canStartMercenaryPurchase, startMercenaryPurchase, advanceMercenaryAuction,
     applyMercenaryAuctionAction, placeMercenary, getMercenaryTargets, expireMercenaryContracts,
     isMercenaryActionBlocked, reconcileMercenaryPlacements, purchaseResourceAction, canPurchaseResourceAction, canUseLuckyCards,
-    getFreeUpgradeTargets, getPlayerUnitCount, refreshResourceTotals, createUnit, getUnitLevel,
+    getLuckyUpgradeTargets, getPlayerUnitCount, refreshResourceTotals, createUnit, getUnitLevel,
     resolveCandidateCasualties, getRoutedStacks, getUnitStats, applySiegeRoundProgress,
     applyDiplomacyAction, applyResourceTradeAction, canRefillProvinceFood
 })`, context);
@@ -115,7 +115,7 @@ assert.equal(state.planningDeadline, originalDeadline, 'Starting an auction does
 assert(api.startMercenaryPurchase(2, 'A', now), 'A second purchase cannot race the active auction');
 assert.equal(state.planningDeadline, originalDeadline, 'Rejected starts do not change the planning deadline');
 assert([1, 2, 3, 4].every(api.isMercenaryActionBlocked));
-assert(!api.canPurchaseResourceAction(2, 'lucky'));
+assert(!api.canPurchaseResourceAction(2, 'lucky', 'military'));
 assert(!api.canUseLuckyCards(2));
 assert(api.applyDiplomacyAction(1, 2, 'request'));
 assert(api.applyResourceTradeAction(1, 2, 'propose', { give: { gold: 1 }, receive: {} }));
@@ -156,7 +156,7 @@ const mercenary = tower(1).contents.at(-1);
 assert.equal(mercenary.type, 'p');
 assert.equal(api.getPlayerUnitCount(1, 'p'), 0, 'Mercenaries do not consume regular recruitment limits');
 assert(!api.canPurchaseResourceAction(1, 'armour', mercenary.id));
-assert(!api.getFreeUpgradeTargets(1).some(target => target.unit.id === mercenary.id));
+assert(!api.getLuckyUpgradeTargets(1).some(target => target.unit.id === mercenary.id));
 mercenary.armour = 3;
 mercenary.experience = 3;
 assert.equal(api.getUnitLevel(mercenary, 'armour'), 0);

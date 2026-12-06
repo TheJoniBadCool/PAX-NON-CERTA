@@ -391,6 +391,29 @@
             width: 100%;
         }
         .player-card-heading .player-name { min-width: 0; }
+        .player-intel { flex: 0 0 auto; }
+        .player-intel-button {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.4rem;
+            height: 1.4rem;
+            cursor: pointer;
+        }
+        .player-intel-button svg { width: 100%; height: 100%; }
+        .player-intel-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+        .diplomacy-popup.player-intel-popup {
+            left: 0;
+            right: auto;
+            width: min(18rem, 45vw);
+            max-height: 50vh;
+            overflow-y: auto;
+            color: var(--text-main);
+            font-size: 0.8rem;
+            overflow-wrap: anywhere;
+        }
+        .player-intel.intel-align-right .player-intel-popup { left: auto; right: 0; }
+        .player-intel-popup ul { padding-left: 1.2rem; margin: 0.25rem 0; }
         .player-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 0.3rem; margin-left: auto; max-width: 100%; }
         .player-actions:has(.private-chat-button.hidden) { display: contents; }
         .diplomacy-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; min-width: 0; margin-left: auto; }
@@ -768,6 +791,24 @@
             outline-offset: -3px;
         }
 
+        .square.sq-lucky-target {
+            outline: 3px solid #38bdf8;
+            outline-offset: -3px;
+            z-index: 2;
+        }
+
+        .player-card.lucky-player-target,
+        .retreat-entry.lucky-retreat-target {
+            outline: 3px solid #38bdf8;
+            outline-offset: -3px;
+            cursor: pointer;
+        }
+
+        .selecting-lucky-target .province-resource,
+        .selecting-lucky-target .province-food-meter {
+            pointer-events: none;
+        }
+
         .objective-item.mission-item { grid-template-columns: 11px auto minmax(0, 1fr) auto; }
         .mission-locate { cursor: pointer; }
 
@@ -974,8 +1015,12 @@
         .player-actions:has(.diplomacy-actions:not(:empty)) + .player-purchase-actions { margin-left: 0; }
         .resource-purchases, .lucky-cards { position: static; flex-shrink: 0; }
         .lucky-cards > summary svg { width: 22px; height: 22px; }
-        .lucky-card-hand { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-        .lucky-card-options .lucky-card-hand > .requirement-trigger { width: auto; }
+        .lucky-card-section { padding-bottom: 6px; border-bottom: 1px solid var(--border-color); }
+        .lucky-card-section > strong { display: block; margin-bottom: 4px; font-size: .75rem; }
+        .lucky-card-row { display: flex; align-items: flex-start; gap: 6px; }
+        .lucky-card-options .lucky-card-row > .requirement-trigger { width: auto; flex: 0 0 auto; }
+        .lucky-card-separator { align-self: stretch; min-height: 52px; border-left: 1px solid var(--text-muted); }
+        .lucky-card-hand { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
         .lucky-card-help-toggle {
             align-self: flex-end;
             width: 24px;
@@ -989,11 +1034,14 @@
             line-height: 1;
         }
         .lucky-card-catalog { font-size: .75rem; }
+        .lucky-card-catalog > .resource-purchase-notice { display: block; margin-bottom: 6px; }
         .lucky-card-catalog ul { display: grid; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
+        .lucky-card-catalog ul + strong { display: block; margin-top: 10px; }
         .lucky-card-catalog li { display: flex; align-items: flex-start; gap: 8px; }
         .lucky-card-catalog-icon { flex: 0 0 28px; }
         .lucky-card-catalog-icon svg { width: 28px; height: 28px; }
         .lucky-card-button {
+            position: relative;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -1007,6 +1055,19 @@
         }
         .lucky-card-button svg { width: 32px; height: 32px; }
         .lucky-card-button:disabled { opacity: .45; cursor: not-allowed; }
+        .lucky-card-count {
+            position: absolute;
+            right: 1px;
+            bottom: 1px;
+            padding: 1px 3px;
+            border-radius: 3px;
+            background: var(--bg-card);
+            color: #facc15;
+            font-size: .7rem;
+            font-weight: bold;
+            line-height: 1;
+            pointer-events: none;
+        }
         .mercenary-shop-button svg { width: 24px; height: 24px; }
         .mercenary-shop-button.mercenaries-available {
             color: #facc15;
@@ -2339,6 +2400,18 @@
             border-color: #f59e0b;
             background: rgba(245, 158, 11, 0.35);
             box-shadow: inset 0 0 0 1px #f59e0b;
+        }
+
+        .held-piece-button.lucky-upgrade-target,
+        .held-piece-button.lucky-upgrade-target:hover {
+            border-color: #38bdf8;
+            background: rgba(56, 189, 248, 0.22);
+            box-shadow: inset 0 0 0 1px #38bdf8;
+        }
+
+        .held-piece-button[data-lucky-armour-unit]:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
         }
 
         .piece-tooltip-close {

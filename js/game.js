@@ -1,5 +1,95 @@
         const gameState = new GameState();
-        let pendingWatchtowerCardId = null;
+        let pendingBoardLuckyCard = null;
+        const luckyPlayerTypes = ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'];
+        const luckyBoardTypes = ['builders-tax-cut', 'blacksmith-gift', 'rebel-pawn', 'bishop-invisibility', 'watchtower', 'sabotage', 'harass', 'force-march'];
+
+        function cancelBoardLuckyCardSelection() {
+            if (!pendingBoardLuckyCard) return;
+            const { player, cardId, type } = pendingBoardLuckyCard;
+            if (pendingBoardLuckyCard.unitSquare) {
+                pieceTooltip.classList.add('hidden');
+            }
+            const panel = document.getElementById(`lucky-cards-p${player}`);
+            const targets = panel?.querySelector(`[data-lucky-targets="${cardId}"]`);
+            if (targets) {
+                targets.classList.add('hidden');
+            }
+            panel?.querySelector(`[data-lucky-select="${cardId}"]`)?.setAttribute('aria-expanded', 'false');
+            pendingBoardLuckyCard = null;
+            boardEl.classList.remove('selecting-lucky-target');
+            refreshLuckyPlayerTargets();
+            if (type === 'rally-home') renderRetreatTable();
+        }
+
+        function getPendingBoardLuckyCardTargets() {
+            const pending = pendingBoardLuckyCard;
+            if (!pending) return [];
+            if (pending.player !== gameState.turnIndex + 1 || pending.round !== gameState.round ||
+                !canEditPlans() || !canUseLuckyCards(pending.player) ||
+                !gameState.luckyCards[pending.player - 1].some(card =>
+                    card.id === pending.cardId && card.type === pending.type)) {
+                cancelBoardLuckyCardSelection();
+                return [];
+            }
+            return luckyBoardTypes.includes(pending.type) ? getBoardLuckyCardTargets(pending.player, pending.type) : [];
+        }
+
+        function refreshLuckyPlayerTargets() {
+            if (pendingBoardLuckyCard) getPendingBoardLuckyCardTargets();
+            const pending = pendingBoardLuckyCard;
+            const valid = pending && pending.player === gameState.turnIndex + 1 &&
+                pending.round === gameState.round && canEditPlans() && canUseLuckyCards(pending.player) &&
+                gameState.luckyCards[pending.player - 1].some(card => card.id === pending.cardId && card.type === pending.type);
+            const targets = valid && luckyPlayerTypes.includes(pending.type)
+                ? getLuckyPlayerTargets(pending.player, pending.type) : [];
+            PLAYERS.forEach(({ id }) => {
+                const card = document.getElementById(`card-p${id}`);
+                if (!card) return;
+                card.classList.toggle('lucky-player-target', targets.includes(id));
+                if (targets.includes(id)) {
+                    card.setAttribute('tabindex', '0');
+                    card.setAttribute('role', 'button');
+                    card.setAttribute('aria-label', `Choose ${PLAYERS[id - 1].name} as Lucky Card target`);
+                } else {
+                    card.removeAttribute('tabindex');
+                    card.removeAttribute('role');
+                    card.removeAttribute('aria-label');
+                }
+            });
+        }
+
+        function isLuckyRetreatTarget(player, id) {
+            if (pendingBoardLuckyCard?.type !== 'rally-home' || pendingBoardLuckyCard.player !== player) return false;
+            getPendingBoardLuckyCardTargets();
+            return !!pendingBoardLuckyCard && getRallyHomeTargets(player).some(({ entry }) => entry.id === id);
+        }
+
+        function applyLuckySelection(target) {
+            const pending = pendingBoardLuckyCard;
+            if (!pending) return;
+            getPendingBoardLuckyCardTargets();
+            if (!pendingBoardLuckyCard) {
+                hintTextEl.innerText = 'Lucky Card selection is no longer available.';
+                renderBoard();
+                return;
+            }
+            const { player, cardId, type } = pending;
+            cancelBoardLuckyCardSelection();
+            if (gameState.multiplayer && (!Multiplayer.isHost() || type === 'intercept')) {
+                Multiplayer.requestLuckyCard(cardId, target);
+                hintTextEl.innerText = `${LUCKY_CARD_TYPES[type].label} requested.`;
+            } else {
+                const error = useLuckyCard(player, cardId, target);
+                hintTextEl.innerText = error || `${LUCKY_CARD_TYPES[type].label} used.`;
+                if (!error) {
+                    mergePrompt.classList.add('hidden');
+                    pieceTooltip.classList.add('hidden');
+                    updatePlayerCards();
+                    if (gameState.multiplayer) Multiplayer.syncAlliedState();
+                }
+            }
+            renderBoard();
+        }
 
         // DOM Elements
         const boardEl = document.getElementById('board');
@@ -145,6 +235,12 @@
         });
         let inspectingPiece = false;
         function dismissPieceTooltip() {
+            if (pendingBoardLuckyCard?.unitSquare) {
+                cancelBoardLuckyCardSelection();
+                hintTextEl.innerText = 'Lucky Card target selection cancelled.';
+                renderBoard();
+                return;
+            }
             if (inspectingPiece) {
                 inspectingPiece = false;
                 pieceTooltip.classList.add('hidden');
@@ -204,22 +300,47 @@
             handlePurchaseClick(event);
             const select = event.target.closest('[data-lucky-select]');
             if (select && !select.disabled) {
+                const player = gameState.turnIndex + 1;
+                const card = gameState.luckyCards[player - 1].find(entry => entry.id === select.dataset.luckySelect);
                 const targets = panel.querySelector(`[data-lucky-targets="${select.dataset.luckySelect}"]`);
-                targets.classList.toggle('hidden');
-                select.setAttribute('aria-expanded', String(!targets.classList.contains('hidden')));
-            }
-            const place = event.target.closest('[data-lucky-place]');
-            if (place && canEditPlans()) {
-                pendingWatchtowerCardId = place.dataset.luckyPlace;
-                boardEl.classList.add('placing-watchtower');
-                hintTextEl.innerText = 'Click any square on the board to place the Watchtower. Press Escape to cancel.';
-                return;
+                const expand = pendingBoardLuckyCard?.cardId === select.dataset.luckySelect
+                    ? false : targets.classList.contains('hidden');
+                const wasSelecting = Boolean(pendingBoardLuckyCard);
+                cancelBoardLuckyCardSelection();
+                targets.classList.toggle('hidden', !expand);
+                select.setAttribute('aria-expanded', String(expand));
+                const selectable = card && (luckyBoardTypes.includes(card.type) ||
+                    luckyPlayerTypes.includes(card.type) || card.type === 'rally-home');
+                if (selectable && expand &&
+                    canEditPlans() && canUseLuckyCards(player)) {
+                    const count = luckyBoardTypes.includes(card.type) ? getBoardLuckyCardTargets(player, card.type).length :
+                        luckyPlayerTypes.includes(card.type) ? getLuckyPlayerTargets(player, card.type).length :
+                            getRallyHomeTargets(player).length;
+                    if (count) {
+                        pendingBoardLuckyCard = { player, cardId: card.id, type: card.type, round: gameState.round };
+                        if (luckyBoardTypes.includes(card.type)) boardEl.classList.add('selecting-lucky-target');
+                        pieceTooltip.classList.add('hidden');
+                        siegePopup.classList.add('hidden');
+                        hintTextEl.innerText = luckyBoardTypes.includes(card.type) ? getBoardLuckyCardPrompt(card.type) :
+                            `Choose a highlighted ${card.type === 'rally-home' ? 'retreating army' : 'player panel'}. Click the card again or press Escape to cancel.`;
+                    } else {
+                        hintTextEl.innerText = 'No eligible targets for this Lucky Card.';
+                    }
+                } else if (selectable && expand) {
+                    hintTextEl.innerText = 'Lucky Cards can only be used during unlocked planning.';
+                }
+                refreshLuckyPlayerTargets();
+                if (wasSelecting || pendingBoardLuckyCard) renderBoard();
             }
             const use = event.target.closest('[data-lucky-use]');
             if (!use || !canEditPlans()) return;
             const player = gameState.turnIndex + 1;
             const card = gameState.luckyCards[player - 1].find(entry => entry.id === use.dataset.luckyUse);
             if (!card) return;
+            if (pendingBoardLuckyCard) {
+                cancelBoardLuckyCardSelection();
+                renderBoard();
+            }
             const target = ['immobilize', 'burglar', 'sabotage', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'].includes(card.type)
                 ? Number(use.dataset.luckyTarget) : use.dataset.luckyTarget;
             if (gameState.multiplayer && (!Multiplayer.isHost() || card.type === 'intercept')) {
@@ -236,21 +357,49 @@
                 if (gameState.multiplayer) Multiplayer.syncAlliedState();
             }
         });
+        function chooseLuckyPanelTarget(event) {
+            if (!pendingBoardLuckyCard) return;
+            const pending = pendingBoardLuckyCard;
+            if (pending.type === 'rally-home') {
+                const entry = event.target.closest('[data-lucky-retreat]');
+                if (!entry || !isLuckyRetreatTarget(pending.player, entry.dataset.luckyRetreat)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                applyLuckySelection(entry.dataset.luckyRetreat);
+            } else if (luckyPlayerTypes.includes(pending.type)) {
+                const card = event.target.closest('.player-card');
+                const player = Number(card?.id.match(/^card-p(\d+)$/)?.[1]);
+                if (!getLuckyPlayerTargets(pending.player, pending.type).includes(player)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                applyLuckySelection(player);
+            }
+        }
+        window.addEventListener('click', chooseLuckyPanelTarget, true);
+        window.addEventListener('keydown', event => {
+            if ((event.key === 'Enter' || event.key === ' ') &&
+                (event.target.matches('[data-lucky-retreat]') || event.target.matches('.lucky-player-target'))) {
+                chooseLuckyPanelTarget(event);
+            }
+        });
         window.addEventListener('click', event => {
-            document.querySelectorAll('.lucky-cards[open]').forEach(panel => {
+            document.querySelectorAll('.lucky-cards[open], .player-intel[open]').forEach(panel => {
                 if (!panel.contains(event.target)) panel.open = false;
             });
         });
         window.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
-                pendingWatchtowerCardId = null;
-                boardEl.classList.remove('placing-watchtower');
-                document.querySelectorAll('.lucky-cards[open]').forEach(panel => { panel.open = false; });
+                if (pendingBoardLuckyCard) {
+                    cancelBoardLuckyCardSelection();
+                    hintTextEl.innerText = 'Lucky Card target selection cancelled.';
+                    renderBoard();
+                }
+                document.querySelectorAll('.lucky-cards[open], .player-intel[open]').forEach(panel => { panel.open = false; });
             }
         });
         boardEl.addEventListener('click', event => {
             const button = event.target.closest('[data-province-food]');
-            if (button && pendingWatchtowerCardId) {
+            if (button && pendingBoardLuckyCard) {
                 const square = button.closest('.square');
                 if (square) {
                     const index = Array.prototype.indexOf.call(boardEl.children, square);
@@ -793,6 +942,135 @@
                 !Multiplayer.isPendingCommit();
         }
 
+        function showBlacksmithUnitPanel(r, c, targets) {
+            const player = pendingBoardLuckyCard.player;
+            const piece = getPieceAt(r, c, player);
+            if (!piece) return;
+            const eligibleIds = new Set(targets.map(({ unit }) => unit.id));
+            inspectingPiece = false;
+            pieceTooltipSelection.classList.add('hidden');
+            provinceFoodControl.classList.add('hidden');
+            recruitOptions.classList.add('hidden');
+            btnStormCastle.hidden = true;
+            btnCancelSiege.hidden = true;
+            btnSallyOut.hidden = true;
+            pieceTooltipUnits.innerHTML = getPieceContents(piece).map(unit => {
+                const eligible = eligibleIds.has(unit.id);
+                const label = `${getUnitName(unit)}: ${eligible ? 'Upgrade armour for free' : 'Not eligible for a free armour upgrade'}`;
+                return `<span class="held-piece-entry"><span class="held-piece-top"><button type="button" class="held-piece-button ${getUnitDisplayClass(unit, player)}${eligible ? ' lucky-upgrade-target' : ''}" data-lucky-armour-unit="${escapeHtml(unit.id)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${eligible ? '' : ' disabled'}>${PIECE_SVGS[unit.type]}${prisonerChain(unit)}${mercenaryBadge(unit)}</button></span>${!isPrisoner(unit) ? `<span class="unit-levels">${['0', 'I', 'II', 'III'][getUnitLevel(unit, 'experience')]} 🛡️${getUnitLevel(unit, 'armour')}</span>` : ''}</span>`;
+            }).join('');
+            pendingBoardLuckyCard.unitSquare = [r, c];
+            hintTextEl.innerText = 'Choose a highlighted unit to upgrade its armour. Press Escape to cancel.';
+            positionPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
+        }
+
+        function luckyBoardTargetValue(type, target) {
+            if (['watchtower', 'sabotage', 'rebel-pawn'].includes(type)) return target.id;
+            if (type === 'bishop-invisibility') return target.unit.id;
+            if (type === 'builders-tax-cut') return `${target.action}:${target.unit.id}`;
+            return target.piece.id;
+        }
+
+        function showLuckyTargetChoices(r, c, targets) {
+            const type = pendingBoardLuckyCard.type;
+            pieceTooltipSelection.classList.add('hidden');
+            provinceFoodControl.classList.add('hidden');
+            recruitOptions.classList.add('hidden');
+            btnStormCastle.hidden = true;
+            btnCancelSiege.hidden = true;
+            btnSallyOut.hidden = true;
+            pieceTooltipUnits.innerHTML = targets.map(target => {
+                const unit = type === 'bishop-invisibility' || type === 'builders-tax-cut'
+                    ? target.unit : null;
+                const piece = target.piece;
+                const label = unit ? getUnitName(unit) : `${PLAYERS[piece.player - 1].name} ${getPieceLabel(piece.type)}`;
+                const icon = unit ? getUnitType(unit) : piece.type;
+                const color = unit ? getUnitDisplayClass(unit, piece?.player || pendingBoardLuckyCard.player) : PLAYERS[piece.player - 1].class;
+                return `<span class="held-piece-entry"><button type="button" class="held-piece-button lucky-upgrade-target ${color}" data-lucky-choice="${escapeHtml(String(luckyBoardTargetValue(type, target)))}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${PIECE_SVGS[icon]}</button></span>`;
+            }).join('');
+            pendingBoardLuckyCard.unitSquare = [r, c];
+            hintTextEl.innerText = 'Choose a highlighted target. Press Escape to cancel.';
+            positionPieceTooltip(r, c, boardEl.children[r * gameState.boardSize + c]);
+        }
+
+        function handleLuckyTargetChoice(event) {
+            const button = event.target.closest('[data-lucky-choice]');
+            if (!button || !pendingBoardLuckyCard?.unitSquare) return false;
+            const [r, c] = pendingBoardLuckyCard.unitSquare;
+            const targets = getPendingBoardLuckyCardTargets();
+            if (!pendingBoardLuckyCard) { renderBoard(); return true; }
+            const target = targets.find(entry => entry.row === r && entry.column === c &&
+                String(luckyBoardTargetValue(pendingBoardLuckyCard.type, entry)) === button.dataset.luckyChoice);
+            if (!target) {
+                hintTextEl.innerText = 'That target is no longer eligible. Choose another highlighted target.';
+                pieceTooltip.classList.add('hidden');
+                pendingBoardLuckyCard.unitSquare = null;
+                renderBoard();
+                return true;
+            }
+            event.stopPropagation();
+            applyLuckySelection(luckyBoardTargetValue(pendingBoardLuckyCard.type, target));
+            return true;
+        }
+
+        function refreshBlacksmithUnitPanel(targets) {
+            if (pendingBoardLuckyCard?.type !== 'blacksmith-gift' || !pendingBoardLuckyCard.unitSquare) return;
+            const [r, c] = pendingBoardLuckyCard.unitSquare;
+            const matches = targets.filter(target => target.row === r && target.column === c);
+            if (matches.length) {
+                showBlacksmithUnitPanel(r, c, matches);
+            } else {
+                pieceTooltip.classList.add('hidden');
+                pendingBoardLuckyCard.unitSquare = null;
+                hintTextEl.innerText = 'No eligible units remain in that Castle. Choose another highlighted Castle.';
+            }
+        }
+
+        pieceTooltipUnits.addEventListener('click', event => {
+            if (handleLuckyTargetChoice(event)) return;
+            const button = event.target.closest('[data-lucky-armour-unit]');
+            if (!button || button.disabled || pendingBoardLuckyCard?.type !== 'blacksmith-gift' ||
+                !pendingBoardLuckyCard.unitSquare) return;
+            event.stopPropagation();
+            const [r, c] = pendingBoardLuckyCard.unitSquare;
+            const targets = getPendingBoardLuckyCardTargets();
+            if (!pendingBoardLuckyCard) {
+                hintTextEl.innerText = 'Lucky Card selection is no longer available.';
+                renderBoard();
+                return;
+            }
+            const target = targets.find(entry => entry.row === r && entry.column === c &&
+                entry.unit.id === button.dataset.luckyArmourUnit);
+            if (!target) {
+                hintTextEl.innerText = 'That unit is no longer eligible for an armour upgrade.';
+                const remaining = targets.filter(entry => entry.row === r && entry.column === c);
+                if (remaining.length) {
+                    showBlacksmithUnitPanel(r, c, remaining);
+                    hintTextEl.innerText = 'That unit is no longer eligible. Choose another highlighted unit.';
+                } else {
+                    pieceTooltip.classList.add('hidden');
+                    pendingBoardLuckyCard.unitSquare = null;
+                }
+                renderBoard();
+                return;
+            }
+            const { player, cardId } = pendingBoardLuckyCard;
+            cancelBoardLuckyCardSelection();
+            if (gameState.multiplayer && !Multiplayer.isHost()) {
+                Multiplayer.requestLuckyCard(cardId, `armour:${target.unit.id}`);
+                hintTextEl.innerText = 'Blacksmith Gift upgrade requested.';
+            } else {
+                const error = useLuckyCard(player, cardId, `armour:${target.unit.id}`);
+                hintTextEl.innerText = error || 'Blacksmith Gift used.';
+                if (!error) {
+                    mergePrompt.classList.add('hidden');
+                    updatePlayerCards();
+                    if (gameState.multiplayer) Multiplayer.syncAlliedState();
+                }
+            }
+            renderBoard();
+        });
+
         function showPieceTooltip(r, c, square) {
             const piece = getPieceAt(r, c, gameState.turnIndex + 1);
             if (!piece) return;
@@ -1002,25 +1280,29 @@
         }
 
         function handleSquareClick(r, c) {
-            if (pendingWatchtowerCardId) {
-                const cardId = pendingWatchtowerCardId;
-                pendingWatchtowerCardId = null;
-                boardEl.classList.remove('placing-watchtower');
-                if (!canEditPlans()) return;
-                const player = gameState.turnIndex + 1;
-                const target = `${r}:${c}`;
-                if (gameState.multiplayer && !Multiplayer.isHost()) {
-                    Multiplayer.requestLuckyCard(cardId, target);
-                    hintTextEl.innerText = `Watchtower placement requested at ${coordsToNotation(r, c)}.`;
+            if (pendingBoardLuckyCard) {
+                const targets = getPendingBoardLuckyCardTargets();
+                if (!pendingBoardLuckyCard) {
+                    renderBoard();
                     return;
                 }
-                const error = useLuckyCard(player, cardId, target);
-                hintTextEl.innerText = error || `Watchtower placed at ${coordsToNotation(r, c)}.`;
-                if (!error) {
-                    updatePlayerCards();
+                const matches = targets.filter(target => target.row === r && target.column === c);
+                if (!matches.length) {
+                    if (luckyBoardTypes.includes(pendingBoardLuckyCard.type)) {
+                        hintTextEl.innerText = getBoardLuckyCardPrompt(pendingBoardLuckyCard.type);
+                    }
                     renderBoard();
-                    if (gameState.multiplayer) Multiplayer.syncAlliedState();
+                    return;
                 }
+                if (pendingBoardLuckyCard.type === 'blacksmith-gift') {
+                    showBlacksmithUnitPanel(r, c, matches);
+                    return;
+                }
+                if (matches.length > 1) {
+                    showLuckyTargetChoices(r, c, matches);
+                    return;
+                }
+                applyLuckySelection(luckyBoardTargetValue(pendingBoardLuckyCard.type, matches[0]));
                 return;
             }
             if (!canEditPlans()) return;

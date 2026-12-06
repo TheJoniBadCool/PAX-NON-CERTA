@@ -52,7 +52,7 @@ for (const round of [1, 2, 3, 4, 5, 8, 12, 13]) {
     state.round = round;
     for (const [action, target] of [
         ['pawn', 1], ['horse', 1], ['armour', 'starting-pawn'],
-        ['castle', capital.tower.id], ['lucky', null]
+        ['castle', capital.tower.id], ['lucky', 'military']
     ]) {
         assert(api.canPurchaseResourceAction(1, action, target),
             `${action} is available in round ${round} when its requirements are met`);
@@ -95,7 +95,7 @@ state.multiplayer = false;
 state.committed[0] = false;
 
 state.phase = 'RESOLVING';
-assert.equal(api.canPurchaseResourceAction(1, 'lucky'), false, 'Purchases still require planning');
+assert.equal(api.canPurchaseResourceAction(1, 'lucky', 'military'), false, 'Purchases still require planning');
 state.phase = 'PLANNING';
 state.round = 1;
 assert(api.purchaseResourceAction(1, 'pawn', 1));
@@ -144,7 +144,7 @@ state.provinceRecruitmentUsed[1] = true;
 state.board[8][8] = null;
 
 state.round = 5;
-assert.equal(api.canPurchaseResourceAction(1, 'lucky'), true,
+assert.equal(api.canPurchaseResourceAction(1, 'lucky', 'military'), true,
     'Lucky Cards are available between former purchase windows');
 state.round = 3;
 
@@ -195,14 +195,12 @@ assert.equal(defender.towerDefenderBonus, 3.2);
 
 const resourcesBeforeLucky = { ...state.resources[0] };
 state.round = 7;
-assert(api.purchaseResourceAction(1, 'lucky'));
+assert(api.purchaseResourceAction(1, 'lucky', 'military'));
 assert.deepEqual({ ...state.resources[0] }, {
     ...resourcesBeforeLucky,
-    gold: resourcesBeforeLucky.gold - 1,
+    gold: resourcesBeforeLucky.gold - 2,
     horse: resourcesBeforeLucky.horse - 1,
-    metal: resourcesBeforeLucky.metal - 1,
-    food: resourcesBeforeLucky.food - 1,
-    wood: resourcesBeforeLucky.wood - 1
+    metal: resourcesBeforeLucky.metal - 1
 });
 
 state.sieges = [];
@@ -270,7 +268,7 @@ state.round = 4;
 capital.tower.resourceStockpile.food = 0;
 api.refreshResourceTotals();
 const unaffordableOptions = api.renderResourcePurchaseOptions(1);
-assert.match(unaffordableOptions, /data-purchase="lucky"[^>]* disabled>/);
+assert.match(unaffordableOptions, /data-purchase="lucky" data-target="intrigue"[^>]* disabled>/);
 const unavailableArmour = api.renderPurchaseControl(1, 'armour', 'starting-pawn', 'Armour');
 assert.match(unavailableArmour, /data-purchase="armour"[^>]* disabled>/);
 assert.match(unavailableArmour, /requirement-missing.*Food: 0 of 1/);

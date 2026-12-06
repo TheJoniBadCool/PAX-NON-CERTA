@@ -751,7 +751,7 @@ for (const [action, stock] of [
     ['armour', { food: 1, metal: 2, wood: 2, gold: 1 }],
     ['castle', { stone: 3, food: 1, wood: 2, gold: 1 }],
     ['resource', { stone: 2, wood: 2, food: 2, gold: 1 }],
-    ['lucky', { gold: 1, horse: 1, metal: 1, food: 1, wood: 1 }]
+    ['lucky', { gold: 2, horse: 1, metal: 1 }]
 ]) {
     shopCapital.contents[0].resourceStockpile = stock;
     api.refreshResourceTotals();
@@ -775,7 +775,7 @@ state.board[0][4] = shopNeighbour;
 api.refreshResourceTotals();
 api.updatePlayerCards();
 assert(shop.classList.contains('shopping-available'), 'An eligible Castle enables recruitment');
-shopCapital.contents[0].resourceStockpile = { gold: 1, horse: 1, metal: 1, food: 1, wood: 1 };
+shopCapital.contents[0].resourceStockpile = { gold: 2, horse: 1, metal: 1 };
 api.refreshResourceTotals();
 state.multiplayer = true;
 state.committed[0] = true;
@@ -784,7 +784,7 @@ assert(!shop.classList.contains('shopping-available'), 'A locked plan does not h
 state.committed[0] = false;
 api.updatePlayerCards();
 assert(shop.classList.contains('shopping-available'), 'Unlocking restores the highlight');
-assert(api.purchaseResourceAction(1, 'lucky'), 'The available Lucky Card can be purchased');
+assert(api.purchaseResourceAction(1, 'lucky', 'military'), 'The available Lucky Card can be purchased');
 api.updatePlayerCards();
 assert(!shop.classList.contains('shopping-available'), 'Spending the resources removes the highlight');
 

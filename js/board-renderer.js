@@ -16,6 +16,7 @@ function bindBoardInteractions() {
     }
 
     function openPopup(event, square) {
+        if (typeof pendingBoardLuckyCard !== 'undefined' && pendingBoardLuckyCard) return;
         const marker = event.target.closest('.province-resource');
         if (marker && typeof marker.showResourcePopup === 'function') {
             marker.showResourcePopup();
@@ -88,6 +89,9 @@ function renderBoard() {
     const provinceOwners = getProvinceOwners(gameState.board);
     const visibility = getFogVisibility();
     const currentPlans = gameState.plans[gameState.turnIndex];
+    const luckyTargets = typeof getPendingBoardLuckyCardTargets === 'function'
+        ? getPendingBoardLuckyCardTargets() : [];
+    const luckySquares = new Set(luckyTargets.map(({ row, column }) => `${row}:${column}`));
 
     for (let r = 0; r < gameState.boardSize; r++) {
         for (let c = 0; c < gameState.boardSize; c++) {
@@ -116,6 +120,10 @@ function renderBoard() {
 
             if (gameState.validMoves.some(m => m[0] === r && m[1] === c)) {
                 square.classList.add('sq-valid');
+            }
+            if (luckySquares.has(`${r}:${c}`)) {
+                square.classList.add('sq-lucky-target');
+                square.title += ' · Eligible Lucky Card target';
             }
 
             const isPlannedFrom = currentPlans.some(p => p.from[0] === r && p.from[1] === c);
@@ -310,6 +318,7 @@ function renderBoard() {
             boardEl.appendChild(square);
         }
     }
+    if (typeof refreshBlacksmithUnitPanel === 'function') refreshBlacksmithUnitPanel(luckyTargets);
     renderPlanArrows();
     renderRetreatTable();
     if (typeof Multiplayer !== 'undefined') Multiplayer.onBoardRendered();

@@ -16,10 +16,11 @@ function element() {
             toggle(value, enabled) { if (enabled) classes.add(value); else classes.delete(value); }
         },
         addEventListener(event, handler) { this.handlers[event] = handler; },
-        setAttribute() {}, querySelectorAll() { return []; }, querySelector() { return element(); }
+        setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, querySelector() { return element(); }
     };
 }
 const elements = new Map();
+const windowHandlers = {};
 function getElement(id) {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
@@ -27,7 +28,8 @@ function getElement(id) {
 getElement('board').parentElement = element();
 const context = vm.createContext({
     console, document: { getElementById: getElement, querySelectorAll: () => [] },
-    window: { addEventListener() {} }, setTimeout(fn) { fn(); }, clearTimeout() {},
+    window: { addEventListener(name, handler) { (windowHandlers[name] ||= []).push(handler); } },
+    setTimeout(fn) { fn(); }, clearTimeout() {},
     requestAnimationFrame() {}, bindBoardInteractions() {},
     renderBoard() {}, renderCaptureChoices() {}, renderBattleCandidates() {},
     renderBattleRolls() {}, logAction() {}, logRoundHeader() {},
@@ -45,6 +47,7 @@ const context = vm.createContext({
     'province-food', 'allied-resolution', 'path-planning', 'plan-renderer', 'game'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 vm.runInContext(`
+    const realRenderRetreatTable = renderRetreatTable;
     updatePlayerCards = () => {};
     renderRetreatTable = () => {};
     animatePlannedMovements = async () => {};
@@ -59,7 +62,7 @@ vm.runInContext(`
 const api = vm.runInContext(`({
     state: gameState, handleSquareClick, handleSquareAction, handleSquarePopup, selectBoardPiece,
     resolveAllMoves, createUnit, putPieceAt, refreshMovementPaths, renderBoard,
-    refreshResourceTotals
+    refreshResourceTotals, getPendingBoardLuckyCardTargets, refreshBlacksmithUnitPanel, realRenderRetreatTable
 })`, context);
 const state = api.state;
 context.Multiplayer.beginNextRound = () => {
@@ -295,6 +298,349 @@ async function run() {
     button('btn-finish-plan');
     assert.equal(state.movementPaths[0][0].steps.length, 1, 'Commit trims only the invalid suffix');
     assert.equal(state.plans[0].length, 1);
+
+    setup(['r']);
+    const builderCastle = state.board[5][5].contents[0];
+    const otherCastle = api.createUnit(1, 'r', 'other-castle', 'Other Castle');
+    api.putPieceAt(8, 8, { id: 'other', player: 1, type: 'r', contents: [otherCastle] });
+    const enemyCastle = api.createUnit(2, 'r', 'hostile-castle');
+    api.putPieceAt(1, 1, { id: 'enemy-castle', player: 2, type: 'r', contents: [enemyCastle] });
+    state.luckyCards[0].push({ id: 'builder', type: 'builders-tax-cut' });
+    const panel = getElement('lucky-cards-p1');
+    const choices = element();
+    const select = element();
+    select.dataset = { luckySelect: 'builder' };
+    select.setAttribute = (name, value) => { select[name] = value; };
+    panel.querySelector = selector => selector.startsWith('[data-lucky-targets=') ? choices : select;
+    const dispatchPanelClick = control => windowHandlers.click[0]({
+        target: { closest(selector) {
+            if (selector === '.resource-purchases, .lucky-cards') return panel;
+            if (selector === '[data-lucky-select]') return control === select ? control : null;
+            if (selector === '[data-lucky-place]') return control.dataset.luckyPlace ? control : null;
+            if (selector === '[data-lucky-use]') return control.dataset.luckyUse ? control : null;
+            return null;
+        } }
+    });
+    dispatchPanelClick(select);
+    assert.deepEqual(Array.from(api.getPendingBoardLuckyCardTargets(), target => `${target.row}:${target.column}`).sort(),
+        ['5:5', '8:8'], 'Only eligible owned Castles are selectable');
+    assert(getElement('board').classList.contains('selecting-lucky-target'));
+    click(1, 1);
+    assert.equal(state.luckyCards[0].length, 1, 'Invalid squares do not consume the card');
+    assert.equal(state.selectedSquare, null, 'Invalid squares do not create movement orders');
+    otherCastle.castleUpgradeLevel = 2;
+    click(8, 8);
+    assert.equal(state.luckyCards[0].length, 1, 'Targets that became ineligible are rejected');
+    otherCastle.castleUpgradeLevel = 0;
+    click(8, 8);
+    assert.equal(otherCastle.castleUpgradeLevel, 1);
+    assert.equal(builderCastle.castleUpgradeLevel || 0, 0);
+    assert.equal(state.luckyCards[0].length, 0);
+    assert(!getElement('board').classList.contains('selecting-lucky-target'));
+
+    state.luckyCards[0].push({ id: 'builder', type: 'builders-tax-cut' });
+    dispatchPanelClick(select);
+    windowHandlers.keydown.forEach(handler => handler({ key: 'Escape' }));
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0);
+    assert.equal(state.luckyCards[0].length, 1, 'Cancellation retains the card');
+    assert(choices.classList.contains('hidden'));
+    dispatchPanelClick(select);
+    state.committed[0] = true;
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0, 'Commit cancels stale target selection');
+    assert(!getElement('board').classList.contains('selecting-lucky-target'));
+    state.committed[0] = false;
+
+    const secondCastle = api.createUnit(1, 'r', 'second-castle', 'Second Castle');
+    state.board[5][5].contents.push(secondCastle);
+    dispatchPanelClick(select);
+    click(5, 5);
+    assert.match(getElement('piece-tooltip-units').innerHTML, /castle:unit-0/);
+    assert.match(getElement('piece-tooltip-units').innerHTML, /castle:second-castle/);
+    assert.equal(state.luckyCards[0].length, 1, 'Shared-square Castles require a specific choice');
+    getElement('piece-tooltip-units').handlers.click({
+        target: { closest(selector) { return selector === '[data-lucky-choice]' ? { dataset: { luckyChoice: 'castle:second-castle' } } : null; } },
+        stopPropagation() {}
+    });
+    assert.equal(secondCastle.castleUpgradeLevel, 1);
+    assert.equal(builderCastle.castleUpgradeLevel || 0, 0);
+
+    state.luckyCards[0].push({ id: 'builder', type: 'builders-tax-cut' });
+    state.multiplayer = true;
+    context.Multiplayer.isHost = () => false;
+    let request;
+    context.Multiplayer.requestLuckyCard = (cardId, target) => { request = { cardId, target }; };
+    dispatchPanelClick(select);
+    click(8, 8);
+    assert.deepEqual(request, { cardId: 'builder', target: 'castle:other-castle' });
+    assert.equal(otherCastle.castleUpgradeLevel, 1, 'Clients wait for the host to apply the upgrade');
+    assert.equal(state.luckyCards[0].length, 1, 'Clients wait for host confirmation');
+
+    setup(['r', 'p', 'n']);
+    const [armourCastle, armourPawn, armourHorse] = state.board[5][5].contents;
+    state.luckyCards[0].push({ id: 'gift', type: 'blacksmith-gift' });
+    select.dataset.luckySelect = 'gift';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert.deepEqual(Array.from(api.getPendingBoardLuckyCardTargets(), target => target.unit.id).sort(),
+        ['unit-1', 'unit-2'], 'Blacksmith highlights only Castles with eligible units');
+    click(5, 5);
+    const unitPanel = getElement('piece-tooltip-units');
+    const clickArmour = id => unitPanel.handlers.click({
+        target: { closest: selector => selector === '[data-lucky-armour-unit]' ? { dataset: { luckyArmourUnit: id }, disabled: false } : null },
+        stopPropagation() {}
+    });
+    assert(!getElement('piece-tooltip').classList.contains('hidden'));
+    assert.match(unitPanel.innerHTML, /lucky-upgrade-target" data-lucky-armour-unit="unit-1"/);
+    assert.match(unitPanel.innerHTML, /lucky-upgrade-target" data-lucky-armour-unit="unit-2"/);
+    assert.match(unitPanel.innerHTML, /data-lucky-armour-unit="unit-0"[^>]* disabled/);
+    assert(!choices.innerHTML.includes('armour:unit-1'), 'Unit choices are not rendered in the card menu');
+    assert.equal(state.luckyCards[0].length, 1);
+    clickArmour('unit-2');
+    assert.equal(armourHorse.armour, 1);
+    assert.equal(armourPawn.armour || 0, 0);
+    assert.equal(armourCastle.armour || 0, 0);
+    assert.equal(state.luckyCards[0].length, 0);
+
+    state.luckyCards[0].push({ id: 'gift', type: 'blacksmith-gift' });
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    assert.equal(armourPawn.armour || 0, 0, 'Even a sole eligible unit requires selection');
+    assert.match(unitPanel.innerHTML, /lucky-upgrade-target" data-lucky-armour-unit="unit-1"/);
+    clickArmour('unit-1');
+    assert.equal(armourPawn.armour, 1);
+    assert.equal(state.luckyCards[0].length, 0);
+
+    armourPawn.armour = 0;
+    state.luckyCards[0].push({ id: 'gift', type: 'blacksmith-gift' });
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    armourPawn.armour = 1;
+    clickArmour('unit-1');
+    assert.equal(state.luckyCards[0].length, 1, 'A stale unit cannot consume the card');
+    assert(getElement('piece-tooltip').classList.contains('hidden'));
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0);
+    windowHandlers.keydown.forEach(handler => handler({ key: 'Escape' }));
+
+    armourPawn.armour = 0;
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    button('btn-close-piece-tooltip');
+    assert(getElement('piece-tooltip').classList.contains('hidden'));
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0, 'Closing the unit panel cancels the card');
+    assert.equal(state.luckyCards[0].length, 1);
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    armourHorse.armour = 0;
+    api.refreshBlacksmithUnitPanel(api.getPendingBoardLuckyCardTargets());
+    assert.match(unitPanel.innerHTML, /lucky-upgrade-target" data-lucky-armour-unit="unit-2"/,
+        'An open panel refreshes eligible units when the board changes');
+    windowHandlers.keydown.forEach(handler => handler({ key: 'Escape' }));
+    assert(getElement('piece-tooltip').classList.contains('hidden'));
+    assert.equal(state.luckyCards[0].length, 1);
+    armourPawn.armour = 1;
+    armourHorse.armour = 1;
+
+    state.luckyCards[0].push({ id: 'watchtower', type: 'watchtower' });
+    select.dataset.luckySelect = 'watchtower';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 144);
+    choices.classList.add('hidden');
+    select.dataset.luckySelect = 'gift';
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0, 'No selection starts when all units are upgraded');
+    assert(!getElement('board').classList.contains('selecting-lucky-target'), 'Switching cards cancels watchtower placement');
+    assert.equal(state.luckyCards[0].length, 2);
+
+    armourHorse.armour = 0;
+    state.multiplayer = true;
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    clickArmour('unit-2');
+    assert.deepEqual(request, { cardId: 'gift', target: 'armour:unit-2' });
+    assert.equal(armourHorse.armour, 0, 'Clients wait for the host to upgrade armour');
+    assert.equal(state.luckyCards[0].length, 2);
+
+    setup(['r']);
+    state.biomes[2][2] = 'mountain';
+    api.putPieceAt(4, 4, { id: 'occupied', player: 2, type: 'p',
+        contents: [api.createUnit(2, 'p', 'occupied-unit')] });
+    state.luckyCards[0].push({ id: 'rebel', type: 'rebel-pawn' });
+    select.dataset.luckySelect = 'rebel';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    let rebelTargets = api.getPendingBoardLuckyCardTargets();
+    assert(rebelTargets.some(target => target.id === '6:6'));
+    assert(!rebelTargets.some(target => ['2:2', '4:4', '5:5'].includes(target.id)));
+    click(2, 2);
+    click(4, 4);
+    assert.equal(state.luckyCards[0].length, 1, 'Invalid squares retain the rebellion card');
+    api.putPieceAt(6, 6, { id: 'new-occupant', player: 2, type: 'p',
+        contents: [api.createUnit(2, 'p', 'new-occupant-unit')] });
+    click(6, 6);
+    assert.equal(state.luckyCards[0].length, 1, 'A newly occupied square is rejected');
+    state.board[6][6] = null;
+    click(6, 6);
+    assert.equal(state.board[6][6].player, 0);
+    assert.equal(state.board[6][6].type, 'p');
+    assert.equal(state.luckyCards[0].length, 0);
+
+    state.luckyCards[0].push({ id: 'rebel', type: 'rebel-pawn' });
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    windowHandlers.keydown.forEach(handler => handler({ key: 'Escape' }));
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0);
+    assert.equal(state.luckyCards[0].length, 1);
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 0, 'Clicking the card again cancels selection');
+
+    state.multiplayer = true;
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(7, 7);
+    assert.deepEqual(request, { cardId: 'rebel', target: '7:7' });
+    assert.equal(state.board[7][7], null, 'A client waits for the host to place the rebel');
+    assert.equal(state.luckyCards[0].length, 1);
+
+    setup(['r', 'p']);
+    state.luckyCards[0].push({ id: 'gift', type: 'blacksmith-gift' }, { id: 'rebel', type: 'rebel-pawn' });
+    choices.classList.add('hidden');
+    select.dataset.luckySelect = 'gift';
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets()[0].unit.id, 'unit-1');
+    choices.classList.add('hidden');
+    select.dataset.luckySelect = 'rebel';
+    dispatchPanelClick(select);
+    assert(api.getPendingBoardLuckyCardTargets().some(target => target.id === '7:7'),
+        'Selecting a different board-target card switches modes');
+    click(7, 7);
+    assert.equal(state.board[7][7].type, 'p');
+    assert(state.luckyCards[0].some(card => card.id === 'gift'));
+
+    setup(['b', 'b']);
+    state.luckyCards[0].push({ id: 'veil', type: 'bishop-invisibility' });
+    select.dataset.luckySelect = 'veil';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(5, 5);
+    assert.match(unitPanel.innerHTML, /data-lucky-choice="unit-0"/);
+    assert.match(unitPanel.innerHTML, /data-lucky-choice="unit-1"/);
+    unitPanel.handlers.click({
+        target: { closest: selector => selector === '[data-lucky-choice]' ? { dataset: { luckyChoice: 'unit-1' } } : null },
+        stopPropagation() {}
+    });
+    assert.equal(state.board[5][5].contents[1].invisibleUntilRound, state.round + 5);
+    assert.equal(state.board[5][5].contents[0].invisibleUntilRound, undefined);
+
+    setup(['p']);
+    state.round = 2;
+    state.luckyCards[0].push({ id: 'march', type: 'force-march' });
+    select.dataset.luckySelect = 'march';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets()[0].piece.id, 'army');
+    click(5, 5);
+    assert.equal(state.forceMarch[0][0].pieceId, 'army');
+
+    setup(['k']);
+    state.fogSight = 'large';
+    const enemyUnit = api.createUnit(2, 'n', 'harass-unit');
+    api.putPieceAt(5, 6, { id: 'hostile-army', player: 2, type: 'n', contents: [enemyUnit] });
+    state.luckyCards[0].push({ id: 'harass', type: 'harass' });
+    select.dataset.luckySelect = 'harass';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert(api.getPendingBoardLuckyCardTargets().some(target => target.piece.id === 'hostile-army'));
+    click(5, 6);
+    assert(state.retreating[1].some(entry => entry.contents.some(unit => unit.id === 'harass-unit')));
+
+    setup(['r']);
+    state.luckyCards[0].push({ id: 'stop', type: 'immobilize' });
+    select.dataset.luckySelect = 'stop';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert(getElement('card-p2').classList.contains('lucky-player-target'));
+    assert(!getElement('card-p1').classList.contains('lucky-player-target'));
+    const playerTarget = getElement('card-p2');
+    playerTarget.id = 'card-p2';
+    windowHandlers.click[1]({
+        target: { closest: selector => selector === '.player-card' ? playerTarget : null },
+        preventDefault() {}, stopPropagation() {}
+    });
+    assert.equal(state.immobilizedUntilRound[1], state.round + 1);
+    assert(!playerTarget.classList.contains('lucky-player-target'));
+
+    setup(['r']);
+    const retreat = { id: 'retreat-1', player: 1, contents: [api.createUnit(1, 'p', 'retreat-unit')], reentryRound: 10 };
+    state.retreating[0] = [retreat];
+    state.luckyCards[0].push({ id: 'rally', type: 'rally-home' });
+    select.dataset.luckySelect = 'rally';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    api.realRenderRetreatTable();
+    assert.match(getElement('retreat-p1').innerHTML, /class="retreat-entry lucky-retreat-target" data-lucky-retreat="retreat-1"/);
+    const retreatTarget = { dataset: { luckyRetreat: 'retreat-1' } };
+    windowHandlers.click[1]({
+        target: { closest: selector => selector === '[data-lucky-retreat]' ? retreatTarget : null },
+        preventDefault() {}, stopPropagation() {}
+    });
+    assert.equal(retreat.reentryRound, state.round);
+
+    setup(['r']);
+    state.luckyCards[0].push({ id: 'watchtower', type: 'watchtower' });
+    select.dataset.luckySelect = 'watchtower';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    click(6, 6);
+    assert.equal(state.watchtowers[0].row, 6);
+    assert.equal(state.watchtowers[0].column, 6);
+
+    setup(['r']);
+    api.putPieceAt(1, 4, { id: 'enemy-tower', player: 2, type: 'r',
+        contents: [api.createUnit(2, 'r', 'enemy-tower-unit')] });
+    state.provinceFoodOwners[1] = 2;
+    state.provinceFood[1] = 5;
+    state.luckyCards[0].push({ id: 'sabotage', type: 'sabotage' });
+    select.dataset.luckySelect = 'sabotage';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    assert.equal(api.getPendingBoardLuckyCardTargets().length, 9);
+    click(2, 5);
+    assert.equal(state.provinceFood[1], 3);
+
+    setup(['r']);
+    state.multiplayer = true;
+    state.luckyCards[0].push({ id: 'stop', type: 'immobilize' });
+    select.dataset.luckySelect = 'stop';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    windowHandlers.click[1]({
+        target: { closest: selector => selector === '.player-card' ? playerTarget : null },
+        preventDefault() {}, stopPropagation() {}
+    });
+    assert.deepEqual(request, { cardId: 'stop', target: 2 });
+    assert.equal(state.immobilizedUntilRound[1], 0);
+
+    setup(['r']);
+    state.luckyCards[0].push({ id: 'stop', type: 'immobilize' });
+    select.dataset.luckySelect = 'stop';
+    choices.classList.add('hidden');
+    dispatchPanelClick(select);
+    state.committed[0] = true;
+    windowHandlers.click[1]({
+        target: { closest: selector => selector === '.player-card' ? playerTarget : null },
+        preventDefault() {}, stopPropagation() {}
+    });
+    assert.equal(state.immobilizedUntilRound[1], 0);
+    assert.equal(state.luckyCards[0].length, 1, 'Stale player selection does not consume a card');
+    assert(!playerTarget.classList.contains('lucky-player-target'));
     console.log('Path tracing click flow, splits, merges, rest turns, siege exit and commitment checks passed.');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

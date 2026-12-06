@@ -331,7 +331,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/battle-rules.js')}
     function getUnitType(unit) { return unit.type; }
     return { PLAYERS, PLAYER_COLORS, PLAYER_COLOR_NAMES, applyPlayerColors, randomizePlayerColors, choosePlayerColor,
-        RESOURCE_PURCHASE_COSTS, getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
+        RESOURCE_PURCHASE_COSTS, LUCKY_CARD_CATEGORIES, getResourcePurchaseCost, getResourceSpending, getResourceHolderForPlayer, getUnitResourceStore, refreshResourceTotals,
         purchaseResourceAction, useLuckyCard, cancelImmobilizedPlans, getBattleLuckyCardOptions,
         advanceMercenaryAuction, startMercenaryPurchase, applyMercenaryAuctionAction, placeMercenary,
         getMercenaryTargets, reconcileMercenaryPlacements, rebuildMercenaryPlanLocks,
@@ -717,6 +717,23 @@ async function run() {
     guest.emit('data', { type: 'purchase', action: 'resource', targetId: '0:0', gameId: 1, round: 3 });
     assert(guest.sent.some(message => message.type === 'notice' && message.text.includes('Purchase rejected')),
         'The host rejects a repeated upgrade');
+    const guestTower = state.board[1][0].contents[0];
+    guestTower.resourceStockpile = { gold: 3, food: 1 };
+    ctx.refreshResourceTotals();
+    const previousHand = state.luckyCards[1].slice();
+    guest.emit('data', { type: 'purchase', action: 'lucky', targetId: '__proto__', gameId: 1, round: 3 });
+    assert(state.luckyCards[1].length === previousHand.length && state.resources[1].gold === 3,
+        'The host rejects an invalid Lucky Card category without charging');
+    guest.emit('data', { type: 'purchase', action: 'lucky', targetId: 'intrigue', gameId: 1, round: 3 });
+    const purchasedCard = state.luckyCards[1].at(-1);
+    assert(state.luckyCards[1].length === previousHand.length + 1 &&
+        ctx.LUCKY_CARD_CATEGORIES.intrigue.types.includes(purchasedCard.type) &&
+        state.resources[1].gold === 0 && state.resources[1].food === 0,
+        'The host draws from and charges the requested guest category');
+    assert(guest.sent.filter(message => message.type === 'sync' && message.game).pop()
+        .game.luckyCards[1].some(card => card.id === purchasedCard.id),
+        'The purchased card is synchronized to the guest');
+    state.luckyCards[1] = previousHand;
     state.round = 4;
     const savedPlans = state.plans;
     state.plans = [[{ from: [1, 1], to: [1, 2] }, { prisonerAction: 'release' }], [], [], []];
@@ -808,20 +825,20 @@ async function run() {
         'Rejected guest card requests restore both hand and battle controls');
     ctx.useBattleLuckyCard = savedBattleCardUse;
     state.phase = 'PLANNING';
-    const guestUpgradeUnit = { id: 'guest-free-armour', player: 2, type: 'p', name: 'Guest Pawn', armour: 0 };
+    const guestUpgradeUnit = { id: 'guest-blacksmith-armour', player: 2, type: 'p', name: 'Guest Pawn', armour: 0 };
     state.board[1][0].contents.push(guestUpgradeUnit);
-    state.luckyCards[1].push({ id: 'guest-free-upgrade', type: 'free-upgrade' });
+    state.luckyCards[1].push({ id: 'guest-blacksmith', type: 'blacksmith-gift' });
     const upgradeMessage = { type: 'lucky-card', gameId: 1, round: 4,
-        cardId: 'guest-free-upgrade', target: 'resource:0:0' };
+        cardId: 'guest-blacksmith', target: 'resource:0:0' };
     guest.emit('data', upgradeMessage);
     assert(state.luckyCards[1].length === 1 && guestUpgradeUnit.armour === 0,
-        'The host rejects resource targets without consuming Free Upgrade');
-    guest.emit('data', { ...upgradeMessage, target: 'armour:guest-free-armour' });
+        'The host rejects resource targets without consuming Blacksmith Gift');
+    guest.emit('data', { ...upgradeMessage, target: 'armour:guest-blacksmith-armour' });
     assert(guestUpgradeUnit.armour === 1 && state.luckyCards[1].length === 0,
-        'The host applies a guest Free Upgrade without resources');
+        'The host applies a guest Blacksmith Gift without resources');
     const upgradeSync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
     assert(upgradeSync.game.board[1][0].contents.some(unit =>
-        unit.id === 'guest-free-armour' && unit.armour === 1),
+        unit.id === 'guest-blacksmith-armour' && unit.armour === 1),
         'The upgraded unit is included in guest snapshots');
     state.activePlayers[2] = true;
     state.luckyCards[1].push({ id: 'guest-intercept', type: 'intercept' });
@@ -1127,6 +1144,8 @@ async function run() {
     const phaseBeforeRefreshTest = state.phase;
     state.phase = 'COMMITTED';
     multiplayer.refreshControls();
+    assert(!document.getElementById('card-p2').querySelector('.player-name').innerText.startsWith('●'),
+        'Refreshing multiplayer controls must not restore a circle beside the player name');
     assert(ctx.btnFinishPlan.title === 'Unlock Plan' &&
         ctx.btnFinishPlan['aria-label'] === 'Unlock Plan' &&
         document.getElementById('commit-plan-icon').innerText === '↶',
@@ -1428,7 +1447,7 @@ async function run() {
     };
     ctx.canRefillProvinceFood = () => false;
     ctx.canPurchaseResourceAction = () => false;
-    ctx.getFreeUpgradeTargets = () => [];
+    ctx.getLuckyUpgradeTargets = () => [];
     ctx.PLAYER_CODES = ['A', 'B', 'C', 'D', 'R'];
     state.round = 1;
     document.getElementById('btn-mp-generate-map').handlers.click();
@@ -1760,7 +1779,8 @@ async function run() {
         { id: 'harvest-1', type: 'harvest' }, { id: 'harvest-2', type: 'harvest' },
         { id: 'rally-1', type: 'rally-home' }, { id: 'rally-2', type: 'rally-home' },
         { id: 'sabotage-1', type: 'sabotage' }, { id: 'sabotage-2', type: 'sabotage' },
-        { id: 'free-upgrade', type: 'free-upgrade' }
+        { id: 'blacksmith-gift', type: 'blacksmith-gift' },
+        { id: 'builders-tax-cut', type: 'builders-tax-cut' }
     ];
     state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
     const tower = { id: 'upgrade-tower', player: 2, type: 'r', castleId: 'upgrade-tower' };
@@ -1768,8 +1788,8 @@ async function run() {
     state.board[1][1] = { id: 'castle-for-upgrade', player: 2, type: 'r', contents: [tower, royal] };
     state.board[2][2] = { id: 'upgrade-enemy', player: 1, type: 'p',
         contents: [{ id: 'upgrade-attacker', player: 1, type: 'p' }] };
-    const originalFreeUpgrades = ctx.getFreeUpgradeTargets;
-    ctx.getFreeUpgradeTargets = () => [{ action: 'castle', unit: tower }, { action: 'armour', unit: royal }];
+    const originalLuckyUpgrades = ctx.getLuckyUpgradeTargets;
+    ctx.getLuckyUpgradeTargets = () => [{ action: 'castle', unit: tower }, { action: 'armour', unit: royal }];
     state.retreating[1] = [
         { id: 'retreat-1', reentryRound: 25 }, { id: 'retreat-2', reentryRound: 24 }
     ];
@@ -1808,10 +1828,12 @@ async function run() {
         'retreat-1,retreat-2', 'Bots rally different retreating armies after each card');
     assert(cardUses.filter(entry => entry.type === 'sabotage').map(entry => entry.target).join(',') === '2,1',
         'Bots reconsider sabotage targets after a province rebels');
-    assert(cardUses.find(entry => entry.type === 'free-upgrade')?.target === 'armour:upgrade-king',
-        'Bots use free upgrades on a threatened royal when that has higher defensive value');
+    assert(cardUses.find(entry => entry.type === 'blacksmith-gift')?.target === 'armour:upgrade-king',
+        'Bots use Blacksmith Gift on a threatened royal when that has higher defensive value');
+    assert(cardUses.find(entry => entry.type === 'builders-tax-cut')?.target === 'castle:upgrade-tower',
+        'Bots use Builders Tax Cut on an eligible Castle');
     ctx.useLuckyCard = originalUseLuckyCard;
-    ctx.getFreeUpgradeTargets = originalFreeUpgrades;
+    ctx.getLuckyUpgradeTargets = originalLuckyUpgrades;
     ctx.getBotObservation = originalObservation;
     ctx.BotPlayers.plan = originalBotPlan;
     ctx.canStartMercenaryPurchase = originalCanStartMercenary;

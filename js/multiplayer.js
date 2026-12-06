@@ -1135,7 +1135,7 @@ const Multiplayer = (() => {
         castles.forEach(unit => {
             purchases.push(['castle', unit.id], ['pawn', `castle:${unit.id}`], ['horse', `castle:${unit.id}`]);
         });
-        getFreeUpgradeTargets(player).filter(target => target.action === 'armour')
+        getLuckyUpgradeTargets(player).filter(target => target.action === 'armour')
             .forEach(target => purchases.push(['armour', target.unit.id]));
         view.provinceResources.forEach((_, province) => {
             if (view.provinceOwners[province] !== player) return;
@@ -1143,11 +1143,13 @@ const Multiplayer = (() => {
                 if (!resource.productionUpgraded) purchases.push(['resource', `${province}:${index}`]);
             });
         });
-        if (view.luckyCards.length < 3) purchases.push(['lucky', null]);
+        if (view.luckyCards.length < 3) {
+            Object.keys(LUCKY_CARD_CATEGORIES).forEach(category => purchases.push(['lucky', category]));
+        }
         purchases.sort((a, b) => BotPlayers.purchasePriority(updated, b[0], b[1]) -
             BotPlayers.purchasePriority(updated, a[0], a[1]));
         for (const [action, target] of purchases) {
-            if (BotPlayers.purchaseAllowed(updated, RESOURCE_PURCHASE_COSTS[action], action) &&
+            if (BotPlayers.purchaseAllowed(updated, getResourcePurchaseCost(action, target), action) &&
                 canPurchaseResourceAction(player, action, target)) {
                 if (!purchaseResourceAction(player, action, target)) throw new Error('Bot purchase failed.');
                 break;
@@ -1277,12 +1279,11 @@ const Multiplayer = (() => {
                     .sort((a, b) => Number(b.enemyTerritory) - Number(a.enemyTerritory))[0];
                 use = Boolean(choice);
                 if (choice) target = `${choice.r}:${choice.c}`;
-            } else if (['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
+            } else if (['blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
                 const value = target => BotPlayers.purchasePriority(view, target.action, target.unit.id);
-                const choice = getFreeUpgradeTargets(player)
-                    .filter(target => card.type === 'free-upgrade' ||
-                        (card.type === 'blacksmith-gift' ? target.action === 'armour' :
-                            target.action === 'castle'))
+                const choice = getLuckyUpgradeTargets(player)
+                    .filter(target => card.type === 'blacksmith-gift'
+                        ? target.action === 'armour' : target.action === 'castle')
                     .sort((a, b) => value(b) - value(a))[0];
                 use = Boolean(choice);
                 if (choice) target = `${choice.action}:${choice.unit.id}`;
@@ -2425,7 +2426,7 @@ const Multiplayer = (() => {
                 ['PLANNING', 'COMMITTED'].includes(gameState.phase));
             const label = $(`card-p${i + 1}`).querySelector('.player-name');
             const entry = getRosterEntry(i);
-            label.innerText = `${ICONS[i]} ${entry ? entry.name : `Player ${i + 1}`} (${PLAYERS[i].colorName})`;
+            label.innerText = `${entry ? entry.name : `Player ${i + 1}`} (${PLAYERS[i].colorName})`;
         }
         const me = m.myIndex;
         renderMercenaryPanel();

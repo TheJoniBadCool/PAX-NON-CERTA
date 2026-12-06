@@ -1,11 +1,9 @@
-const PLAYER_ICONS = Array(PLAYERS.length).fill('●');
-
 function renderRetreatTable() {
     gameState.retreating.forEach((entries, index) => {
         const player = PLAYERS[index];
         const text = entries.length
             ? entries.map(entry => `
-                <div class="retreat-entry">
+                <div class="retreat-entry${typeof isLuckyRetreatTarget === 'function' && isLuckyRetreatTarget(index + 1, entry.id) ? ' lucky-retreat-target' : ''}"${typeof isLuckyRetreatTarget === 'function' && isLuckyRetreatTarget(index + 1, entry.id) ? ` data-lucky-retreat="${escapeHtml(entry.id)}" role="button" tabindex="0" aria-label="Rally this retreating army"` : ''}>
                     <span class="retreat-units">${entry.contents.map(unit =>
                         `<span class="retreat-unit ${player.class}" title="${escapeHtml(`${getUnitName(unit)}${isMercenary(unit) ? ` · ${getUnitStats(unit)}` : ''}${getRoutedStacks(unit) ? ` · ${getRoutedStats(unit, entry.reentryRound)} after return` : ''}`)}">${PIECE_SVGS[getUnitType(unit)]}${mercenaryBadge(unit)}<span class="retreat-timer">(${Math.max(entry.reentryRound - gameState.round, 0)})</span></span>`
                     ).join('')}</span>
@@ -130,6 +128,49 @@ function renderObjectives() {
     }
 }
 
+function renderObjectiveIntelReports(reports, includeTarget = false) {
+    return reports.map(report =>
+        `<li><strong>${escapeHtml(LUCKY_CARD_TYPES[report.type].label)}${includeTarget ? `: ${escapeHtml(PLAYERS[report.target - 1].name)}` : ''} · Round ${report.round}</strong><ul>${report.objectives.map(objective =>
+            `<li>${escapeHtml(objective.label)} (${objective.points > 0 ? '+' : ''}${objective.points} pts; ${escapeHtml(objective.status)})</li>`
+        ).join('')}</ul></li>`
+    ).join('');
+}
+
+function renderPlayerIntel(index) {
+    const name = document.getElementById(`card-p${index + 1}`).querySelector('.player-name');
+    let panel = document.getElementById(`player-intel-p${index + 1}`);
+    const visible = gameState.activePlayers[index] && index !== gameState.turnIndex;
+    if (!panel && visible) {
+        panel = document.createElement('details');
+        panel.id = `player-intel-p${index + 1}`;
+        panel.className = 'player-intel diplomacy-menu';
+        panel.innerHTML = '<summary class="player-intel-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></summary><div class="diplomacy-popup player-intel-popup"></div>';
+        name.before(panel);
+    }
+    if (!panel) return;
+    panel.classList.toggle('hidden', !visible);
+    panel.classList.toggle('intel-align-right',
+        gameState.activePlayers.slice(0, index).filter(Boolean).length % 4 >= 2);
+    if (!visible || panel.intelViewer !== gameState.turnIndex) panel.open = false;
+    panel.intelViewer = gameState.turnIndex;
+    const popup = panel.querySelector('.player-intel-popup');
+    if (!visible) {
+        popup.innerHTML = '';
+        return;
+    }
+    const summary = panel.querySelector('summary');
+    const label = `Show private intel on ${PLAYERS[index].name}`;
+    summary.setAttribute('aria-label', label);
+    summary.setAttribute('title', label);
+    summary.style.color = PLAYERS[index].color;
+    const reports = (gameState.objectiveIntel?.[gameState.turnIndex] || [])
+        .filter(report => report.target === index + 1);
+    const intel = renderObjectiveIntelReports(reports);
+    popup.innerHTML = `<strong>Private intel on ${escapeHtml(PLAYERS[index].name)}</strong>${intel
+        ? `<span>Snapshots at the time played; no live updates.</span><ul>${intel}</ul>`
+        : '<span>No intel gathered yet.</span>'}`;
+}
+
 document.getElementById('temporary-objectives-list').addEventListener('click', event => {
     const button = event.target.closest('.mission-locate');
     if (!button) return;
@@ -159,79 +200,57 @@ function renderLuckyCards(player, visible) {
         return;
     }
     const enabled = canUseLuckyCards(player);
-    const hand = gameState.luckyCards[player - 1];
+    const hand = gameState.luckyCards[player - 1]
+        .filter(card => Object.hasOwn(LUCKY_CARD_TYPES, card.type));
     panel.querySelector('summary').setAttribute('aria-label', `Your Lucky Cards: ${hand.length}`);
-    const buy = renderPurchaseControl(player, 'lucky', null, 'Buy a random Lucky Card',
-        'lucky-card-button', renderLuckyCardBack(true));
-    const cards = hand.map(card => {
+    const groups = new Map();
+    hand.forEach(card => {
+        const group = groups.get(card.type);
+        if (group) group.count++;
+        else groups.set(card.type, { card, count: 1 });
+    });
+    const renderCard = ({ card, count }) => {
         const type = LUCKY_CARD_TYPES[card.type];
         const tooltip = `${type.label}: ${type.description} Single use.`;
+        const label = `${tooltip}${count > 1 ? ` ${count} cards.` : ''}`;
+        const badge = count > 1 ? `<span class="lucky-card-count" aria-hidden="true">x${count}</span>` : '';
         const targets = card.type === 'steal'
             ? RESOURCE_TYPES.map(resource =>
                 `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${resource.key}">${resource.icon} ${resource.label}</button>`).join('')
             : ['burglar', 'immobilize', 'intercept', 'expose-ambition', 'steal-mission-plans', 'spy-plans'].includes(card.type)
-            ? PLAYERS.filter(other => other.id !== player && gameState.activePlayers[other.id - 1] &&
-                (card.type === 'intercept' || !gameState.eliminated[other.id - 1]) &&
-                (card.type !== 'spy-plans' || !gameState.committed[other.id - 1])).map(other =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${other.id}">${escapeHtml(other.name)}</button>`).join('')
-            : card.type === 'bishop-invisibility'
-            ? getBishopStackTargets(player).map(({ unit, piece, row, column }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(unit.id)}">Bishop · ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`
-            ).join('') || '<span>No eligible Bishops on the board.</span>'
-            : card.type === 'watchtower'
-            ? `<button type="button" class="resource-purchase-button" data-lucky-place="${escapeHtml(card.id)}">Choose a square on the board</button>`
-            : card.type === 'sabotage'
-            ? getProvinceOwners(gameState.board).map((owner, province) => {
-                const food = gameState.provinceFood[province];
-                if (!owner || owner === player || !gameState.activePlayers[owner - 1] ||
-                    gameState.eliminated[owner - 1] || gameState.provinceFoodOwners[province] !== owner ||
-                    !Number.isInteger(food) || food < 1) return '';
-                return `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${province}">Province ${province + 1} · ${escapeHtml(PLAYERS[owner - 1].name)} · ${food}/6 Food</button>`;
-            }).join('') || '<span>No eligible other-player provinces.</span>'
+            ? getLuckyPlayerTargets(player, card.type).length ? '' : '<span>No eligible players.</span>'
             : card.type === 'harvest'
-            ? `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}">Refill all provinces</button>`
-            : card.type === 'rebel-pawn'
-            ? getRebelPawnTargets(player).map(({ id, province, row, column }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${id}">${coordsToNotation(row, column)} · Province ${province + 1}</button>`
-            ).join('') || '<span>No eligible empty squares.</span>'
-            : card.type === 'prisoner-release'
-            ? getPrisonerReleaseTargets(player).length
-                ? `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}">Release a random prisoner</button>`
-                : '<span>No prisoners held by a hostile player.</span>'
+            ? ''
+            : ['rebel-pawn', 'blacksmith-gift', 'builders-tax-cut', 'bishop-invisibility', 'watchtower', 'sabotage', 'harass', 'force-march'].includes(card.type)
+            ? getBoardLuckyCardTargets(player, card.type).length
+                ? ''
+                : '<span>No eligible board targets.</span>'
             : card.type === 'rally-home'
-            ? getRallyHomeTargets(player).map(({ entry }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(entry.id)}">${entry.contents.map(unit => escapeHtml(getUnitName(unit))).join(', ')} · ${Math.max(entry.reentryRound - gameState.round, 0)} rounds</button>`
-            ).join('') || '<span>No retreating armies to rally.</span>'
-            : ['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)
-            ? getFreeUpgradeTargets(player)
-                .filter(({ action }) => card.type === 'free-upgrade' ||
-                    (card.type === 'blacksmith-gift' ? action === 'armour' : action === 'castle'))
-                .map(({ action, unit, row, column }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(`${action}:${unit.id}`)}">${action === 'castle' ? 'Castle' : 'Armour'} · ${escapeHtml(getUnitName(unit))} · ${coordsToNotation(row, column)}</button>`).join('') ||
-                `<span>${card.type === 'blacksmith-gift' ? 'No eligible armour upgrades.' :
-                    card.type === 'builders-tax-cut' ? 'No eligible Castle upgrades.' :
-                        'No eligible Castle or armour upgrades.'}</span>`
-            : card.type === 'harass'
-            ? getHarassTargets(player).map(({ piece, row, column }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">Harrass one random unit · ${escapeHtml(PLAYERS[piece.player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||
-                '<span>No visible hostile pieces have an eligible unit.</span>'
+            ? getRallyHomeTargets(player).length ? '' : '<span>No retreating armies to rally.</span>'
             : ['ambush-ward', 'highground-ward', 'inspiring-speech'].includes(card.type)
-            ? '<span>Play immediately before an eligible battle roll.</span>'
-            : getForceMarchTargets(player).map(({ piece, row, column }) =>
-                `<button type="button" class="resource-purchase-button" data-lucky-use="${card.id}" data-lucky-target="${escapeHtml(piece.id)}">${escapeHtml(PLAYERS[player - 1].name)} ${escapeHtml(getPieceLabel(piece.type))} at ${coordsToNotation(row, column)}</button>`).join('') ||
-                '<span>Available only on even-numbered rounds for stacks that can leave their square.</span>';
-        return `<div class="lucky-card-entry"><button type="button" class="lucky-card-button" data-lucky-select="${card.id}" aria-expanded="false" aria-label="${escapeHtml(tooltip)}" title="${escapeHtml(tooltip)}"${enabled ? '' : ' disabled'}>${type.icon}</button><div class="lucky-card-targets hidden" data-lucky-targets="${card.id}"><span>${escapeHtml(type.description)}</span>${targets}</div></div>`;
+            ? ''
+            : '';
+        if (card.type === 'harvest' || card.type === 'prisoner-release') {
+            return `<div class="lucky-card-entry"><button type="button" class="lucky-card-button" data-lucky-use="${card.id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${enabled ? '' : ' disabled'}>${type.icon}${badge}</button></div>`;
+        }
+        return `<div class="lucky-card-entry"><button type="button" class="lucky-card-button" data-lucky-select="${card.id}" aria-expanded="false" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${enabled ? '' : ' disabled'}>${type.icon}${badge}</button><div class="lucky-card-targets hidden" data-lucky-targets="${card.id}">${targets}</div></div>`;
+    };
+    const sections = Object.entries(LUCKY_CARD_CATEGORIES).map(([category, { label, types }]) => {
+        const buy = renderPurchaseControl(player, 'lucky', category, `Buy a random ${label} Lucky Card`,
+            'lucky-card-button', renderLuckyCardBack(true));
+        const cards = Array.from(groups.values()).filter(({ card }) => types.includes(card.type))
+            .map(renderCard).join('');
+        return `<section class="lucky-card-section" aria-label="${escapeHtml(label)} Lucky Cards"><strong>${escapeHtml(label)}</strong><div class="lucky-card-row">${buy}<span class="lucky-card-separator" aria-hidden="true"></span><div class="lucky-card-hand">${cards}</div></div></section>`;
     }).join('');
-    const catalog = getLuckyCardTypes().map(key => LUCKY_CARD_TYPES[key]).map(type =>
-        `<li><span class="lucky-card-catalog-icon">${type.icon}</span><span><strong>${escapeHtml(type.label)}</strong><br>${escapeHtml(type.description)}</span></li>`
-    ).join('');
-    const intel = (gameState.objectiveIntel?.[player - 1] || []).map(report =>
-        `<li><strong>${escapeHtml(LUCKY_CARD_TYPES[report.type].label)}: ${escapeHtml(PLAYERS[report.target - 1].name)} · Round ${report.round}</strong><ul>${report.objectives.map(objective =>
-            `<li>${escapeHtml(objective.label)} (${objective.points > 0 ? '+' : ''}${objective.points} pts; ${escapeHtml(objective.status)})</li>`
-        ).join('')}</ul></li>`
-    ).join('');
+    const catalog = Object.entries(LUCKY_CARD_CATEGORIES).map(([category, { label }]) => {
+        const cards = getLuckyCardTypes(category).map(key => LUCKY_CARD_TYPES[key]).map(type =>
+            `<li><span class="lucky-card-catalog-icon">${type.icon}</span><span><strong>${escapeHtml(type.label)}</strong><br>${escapeHtml(type.description)}</span></li>`
+        ).join('');
+        return `<strong>${escapeHtml(label)}</strong><ul>${cards}</ul>`;
+    }).join('');
+    const intel = renderObjectiveIntelReports(gameState.objectiveIntel?.[player - 1] || [], true);
     panel.querySelector('.lucky-card-options').innerHTML =
-        `<button type="button" class="lucky-card-help-toggle" data-lucky-help aria-expanded="false" aria-controls="lucky-card-catalog-p${player}" title="Show possible Lucky Cards">?</button><div id="lucky-card-catalog-p${player}" class="lucky-card-catalog hidden"><strong>Possible Lucky Cards</strong><ul>${catalog}</ul></div><div class="lucky-card-hand">${buy}${cards}</div>${intel ? `<details class="objective-intel"><summary>Private objective reports</summary><span>Snapshots at the time played; no live updates.</span><ul>${intel}</ul></details>` : ''}<span class="resource-purchase-notice">Keep cards indefinitely. Use once during unlocked planning; effects cannot be undone.</span>`;
+        `<button type="button" class="lucky-card-help-toggle" data-lucky-help aria-expanded="false" aria-controls="lucky-card-catalog-p${player}" title="Show possible Lucky Cards">?</button><div id="lucky-card-catalog-p${player}" class="lucky-card-catalog hidden"><span class="resource-purchase-notice">Keep cards indefinitely. Use once during unlocked planning; effects cannot be undone.</span><strong>Possible Lucky Cards</strong><ul>${catalog}</ul></div>${sections}${intel ? `<details class="objective-intel"><summary>Private objective reports</summary><span>Snapshots at the time played; no live updates.</span><ul>${intel}</ul></details>` : ''}`;
 }
 
 function updatePlayerCards() {
@@ -248,9 +267,9 @@ function updatePlayerCards() {
         const badge = document.getElementById(`badge-p${i + 1}`);
         const hordeBadge = document.getElementById(`horde-p${i + 1}`);
         let hideBadge = false;
-        card.querySelector('.player-name').innerText =
-            `${PLAYER_ICONS[i]} ${PLAYERS[i].name}`;
+        card.querySelector('.player-name').innerText = PLAYERS[i].name;
         card.querySelector('.player-name').style.color = PLAYERS[i].color;
+        renderPlayerIntel(i);
         hordeBadge.classList.toggle('hidden',
             !gameState.activePlayers[i] || !gameState.horde[i]);
 
@@ -292,6 +311,7 @@ function updatePlayerCards() {
         card.setAttribute('title', stopLabel);
         renderPlayerDiplomacy(i);
     }
+    if (typeof refreshLuckyPlayerTargets === 'function') refreshLuckyPlayerTargets();
     if (typeof PrivateChat !== 'undefined') PrivateChat.renderButtons();
     playResourceProductionAnimations();
     const p = PLAYERS[gameState.turnIndex];

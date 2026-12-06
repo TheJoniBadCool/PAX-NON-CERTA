@@ -4,7 +4,25 @@ const RESOURCE_PURCHASE_COSTS = {
     armour: { food: 1, metal: 2, wood: 2, gold: 1 },
     castle: { stone: 3, food: 1, wood: 2, gold: 1 },
     resource: { stone: 2, wood: 2, food: 2, gold: 1 },
-    lucky: { gold: 1, horse: 1, metal: 1, food: 1, wood: 1 }
+    lucky: null
+};
+const LUCKY_CARD_CATEGORIES = {
+    military: {
+        label: 'Military',
+        cost: { gold: 2, metal: 1, horse: 1 },
+        types: ['immobilize', 'bishop-invisibility', 'watchtower', 'force-march', 'prisoner-release',
+            'rally-home', 'harass', 'ambush-ward', 'highground-ward', 'inspiring-speech']
+    },
+    intrigue: {
+        label: 'Diplomacy / Intrigue',
+        cost: { gold: 3, food: 1 },
+        types: ['rebel-pawn', 'sabotage', 'expose-ambition', 'steal-mission-plans', 'spy-plans', 'intercept']
+    },
+    resources: {
+        label: 'Resources / Upgrades',
+        cost: { gold: 2, wood: 1, stone: 1 },
+        types: ['steal', 'burglar', 'harvest', 'blacksmith-gift', 'builders-tax-cut']
+    }
 };
 const SIEGE_COST = { food: 1, wood: 1 };
 const CASTLE_SIEGE_TIMERS = [
@@ -93,11 +111,6 @@ const LUCKY_CARD_TYPES = {
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 16h17m-6-6 6 6-6 6M22 6h6v20h-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         description: 'Choose a visible hostile player piece. One random non-prisoner, non-Tower unit retreats for three rounds and gains the normal Routed penalty.'
     },
-    'free-upgrade': {
-        label: 'Free Upgrade',
-        icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 28h24M7 25V14h5V9h8v5h5v11M16 20V3m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-        description: 'Upgrade one eligible Castle or unit\'s armour by one level for free. Resource sites are excluded; normal upgrade restrictions apply.'
-    },
     'blacksmith-gift': {
         label: 'Blacksmith Gift',
         icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="m18 4 3 3-8 8-3-3Zm-8 9 9 9-4 4-9-9Zm-5 9 5 5m15-22 4 4-4 4-4-4Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -125,9 +138,11 @@ const LUCKY_CARD_TYPES = {
     }
 };
 
-function getLuckyCardTypes() {
+function getLuckyCardTypes(category = null) {
     return Object.keys(LUCKY_CARD_TYPES).filter(type =>
-        type !== 'intercept' || gameState.activePlayers.filter(Boolean).length >= 3);
+        (category === null || (typeof category === 'string' && Object.hasOwn(LUCKY_CARD_CATEGORIES, category) &&
+            LUCKY_CARD_CATEGORIES[category].types.includes(type))) &&
+        (type !== 'intercept' || gameState.activePlayers.filter(Boolean).length >= 3));
 }
 
 function getForceMarchToken(player, pieceId) {
@@ -185,6 +200,45 @@ function getRebelPawnTargets(player) {
         targets.push({ id: `${r}:${c}`, province, row: r, column: c });
     }));
     return targets;
+}
+
+function getBoardLuckyCardTargets(player, type) {
+    if (type === 'rebel-pawn') return getRebelPawnTargets(player);
+    if (type === 'bishop-invisibility') return getBishopStackTargets(player);
+    if (type === 'force-march') return getForceMarchTargets(player);
+    if (type === 'harass') return getHarassTargets(player);
+    if (type === 'watchtower' || type === 'sabotage') {
+        const owners = type === 'sabotage' ? getProvinceOwners(gameState.board) : null;
+        const targets = [];
+        gameState.board.forEach((row, r) => row.forEach((square, c) => {
+            const province = getProvinceIndex(r, c, gameState.boardSize);
+            const owner = owners?.[province];
+            if (owners && (!owner || owner === player || !gameState.activePlayers[owner - 1] ||
+                gameState.eliminated[owner - 1] || gameState.provinceFoodOwners[province] !== owner ||
+                !Number.isInteger(gameState.provinceFood[province]) || gameState.provinceFood[province] < 1)) return;
+            targets.push({ row: r, column: c, id: type === 'watchtower' ? `${r}:${c}` : province });
+        }));
+        return targets;
+    }
+    const action = type === 'builders-tax-cut' ? 'castle' :
+        type === 'blacksmith-gift' ? 'armour' : null;
+    return action ? getLuckyUpgradeTargets(player).filter(target => target.action === action) : [];
+}
+
+function getBoardLuckyCardPrompt(type) {
+    const target = type === 'builders-tax-cut' ? 'Castle' :
+        type === 'blacksmith-gift' ? 'Castle containing an eligible unit' :
+        type === 'bishop-invisibility' ? 'stack containing a Bishop' :
+        ['force-march', 'harass'].includes(type) ? 'piece or stack' :
+        type === 'sabotage' ? 'province' : 'square';
+    return `Choose a highlighted ${target} on the board. Click the card again or press Escape to cancel.`;
+}
+
+function getLuckyPlayerTargets(player, type) {
+    if (type === 'intercept' && gameState.activePlayers.filter(Boolean).length < 3) return [];
+    return PLAYERS.filter(other => other.id !== player && gameState.activePlayers[other.id - 1] &&
+        (type === 'intercept' || !gameState.eliminated[other.id - 1]) &&
+        (type !== 'spy-plans' || !gameState.committed[other.id - 1])).map(other => other.id);
 }
 
 function getPrisonerReleaseTargets(player) {
@@ -506,15 +560,14 @@ function useLuckyCard(player, cardId, target) {
         syncSieges();
         queueRetreat(source.player, [unit], [selected.row, selected.column]);
         logAction(`Player ${player} used Harrass against Player ${source.player}; one unit entered a three-round retreat.`);
-    } else if (['free-upgrade', 'blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
+    } else if (['blacksmith-gift', 'builders-tax-cut'].includes(card.type)) {
         const match = typeof target === 'string' && /^(castle|armour):(.+)$/.exec(target);
         const requiredAction = card.type === 'blacksmith-gift' ? 'armour'
-            : card.type === 'builders-tax-cut' ? 'castle' : null;
-        if (!match || (requiredAction && match[1] !== requiredAction) ||
+            : 'castle';
+        if (!match || match[1] !== requiredAction ||
             !getPurchaseConditions(player, match[1], match[2]).every(condition => condition.eligible)) {
             return card.type === 'blacksmith-gift' ? 'Choose an eligible unit armour upgrade.'
-                : card.type === 'builders-tax-cut' ? 'Choose an eligible Castle upgrade.'
-                    : 'Choose an eligible Castle or unit armour upgrade.';
+                : 'Choose an eligible Castle upgrade.';
         }
         applyPurchasedUpgrade(player, match[1], match[2]);
         logAction(`Player ${player} used ${LUCKY_CARD_TYPES[card.type].label}.`);
@@ -717,8 +770,17 @@ function getNextRecruitmentIdentity(player, type) {
 
 function canPurchaseResourceAction(player, action, targetId = null, options = {}) {
     if (!Object.hasOwn(RESOURCE_PURCHASE_COSTS, action)) return false;
+    const cost = getResourcePurchaseCost(action, targetId);
+    if (!cost) return false;
     return getPurchaseConditions(player, action, targetId, options).every(condition => condition.eligible) &&
-        hasPlayerResources(player, RESOURCE_PURCHASE_COSTS[action]);
+        hasPlayerResources(player, cost);
+}
+
+function getResourcePurchaseCost(action, targetId = null) {
+    if (!Object.hasOwn(RESOURCE_PURCHASE_COSTS, action)) return null;
+    if (action !== 'lucky') return RESOURCE_PURCHASE_COSTS[action];
+    return typeof targetId === 'string' && Object.hasOwn(LUCKY_CARD_CATEGORIES, targetId)
+        ? LUCKY_CARD_CATEGORIES[targetId].cost : null;
 }
 
 function getPurchaseConditions(player, action, targetId = null, options = {}) {
@@ -760,6 +822,9 @@ function getPurchaseConditions(player, action, targetId = null, options = {}) {
         add('Resource site', target);
         add('Owned province', target && getProvinceOwners(gameState.board)[target.province] === player);
         add('Production below 2', target && !target.resource.productionUpgraded);
+    } else if (action === 'lucky') {
+        add('Valid card category', typeof targetId === 'string' && Object.hasOwn(LUCKY_CARD_CATEGORIES, targetId) &&
+            getLuckyCardTypes(targetId).length > 0);
     }
     return conditions;
 }
@@ -786,7 +851,7 @@ function recordBuilderUpgrade(player, category, id) {
     if (!progress[category].includes(id)) progress[category].push(id);
 }
 
-function getFreeUpgradeTargets(player) {
+function getLuckyUpgradeTargets(player) {
     const targets = [];
     gameState.board.forEach((row, r) => row.forEach((square, c) =>
         getSquarePieces(square).filter(piece => piece.player === player && isTowerPiece(piece))
@@ -814,7 +879,7 @@ function applyPurchasedUpgrade(player, action, targetId) {
 
 function purchaseResourceAction(player, action, targetId = null, options = {}) {
     if (!canPurchaseResourceAction(player, action, targetId, options)) return false;
-    const cost = RESOURCE_PURCHASE_COSTS[action];
+    const cost = getResourcePurchaseCost(action, targetId);
     if (!spendPlayerResources(player, cost)) return false;
     if (action === 'pawn' || action === 'horse') {
         const { castle, province } = getRecruitmentTarget(player, targetId);
@@ -834,12 +899,12 @@ function purchaseResourceAction(player, action, targetId = null, options = {}) {
         const type = RESOURCE_TYPES.find(entry => entry.key === resource.type);
         logAction(`${type.icon} ${type.label} production in province ${province + 1} upgraded to 2.`);
     } else if (action === 'lucky') {
-        const types = getLuckyCardTypes();
+        const types = getLuckyCardTypes(targetId);
         gameState.luckyCards[player - 1].push({
             id: `lucky_${gameState.nextLuckyCardId++}`,
             type: types[Math.floor(Math.random() * types.length)]
         });
-        logAction(`Player ${player} purchased a Lucky Card.`);
+        logAction(`Player ${player} purchased a ${LUCKY_CARD_CATEGORIES[targetId].label} Lucky Card.`);
     }
     return true;
 }
@@ -851,7 +916,7 @@ function renderResourcePurchaseOptions(player) {
         options.push('<span class="resource-purchase-notice">Unlock your plan to purchase.</span>');
     }
     const add = (action, target, label) => {
-        const content = `${escapeHtml(label)} · ${formatResourceCost(RESOURCE_PURCHASE_COSTS[action])}`;
+        const content = `${escapeHtml(label)} · ${formatResourceCost(getResourcePurchaseCost(action, target))}`;
         options.push(renderPurchaseControl(player, action, target, label, 'resource-purchase-button', content));
     };
     const castles = [];
@@ -892,7 +957,8 @@ function renderResourcePurchaseOptions(player) {
                 `${type.label} production ${resource.productionUpgraded ? 2 : 1}/2 · Province ${province + 1} · ${coordsToNotation(...position)}`);
         });
     });
-    add('lucky', null, 'Lucky Card');
+    Object.entries(LUCKY_CARD_CATEGORIES).forEach(([category, { label }]) =>
+        add('lucky', category, `${label} Lucky Card`));
     if (gameState.multiplayer) {
         options.push(`<button type="button" class="resource-purchase-button" data-mercenary-open${isMercenaryActionBlocked(player) || gameState.committed[player - 1] ? ' disabled' : ''}>Mercenaries</button>`);
     }
@@ -913,7 +979,7 @@ function renderRequirements(player, cost, conditions = []) {
 
 function renderPurchaseControl(player, action, targetId, label, className = '', content = escapeHtml(label)) {
     const description = action === 'resource' ? 'Increase production from 1 to 2 per successful check. ' : '';
-    const requirements = description + renderRequirements(player, RESOURCE_PURCHASE_COSTS[action],
+    const requirements = description + renderRequirements(player, getResourcePurchaseCost(action, targetId),
         getPurchaseConditions(player, action, targetId));
     const target = targetId === null ? '' : ` data-target="${escapeHtml(String(targetId))}"`;
     return `<span class="requirement-trigger" tabindex="0" data-requirements="${escapeHtml(requirements)}" aria-label="${escapeHtml(label)} requirements" aria-describedby="purchase-requirements"><button type="button" class="${className}" data-purchase="${action}"${target} aria-label="${escapeHtml(label)}"${canPurchaseResourceAction(player, action, targetId) ? '' : ' disabled'}>${content}</button></span>`;

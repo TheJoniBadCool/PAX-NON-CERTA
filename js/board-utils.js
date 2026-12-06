@@ -340,7 +340,7 @@ function renderProvinceResource(square, r, c, resources, size, biomes = gameStat
             }
             marker.showResourcePopup = () => showResourcePopup(sites, marker, interactive);
             marker.onclick = event => {
-                if (document.getElementById('board')?.classList.contains('placing-watchtower')) return;
+                if (document.getElementById('board')?.classList.contains('selecting-lucky-target')) return;
                 event.stopPropagation();
                 if (!interactive || event.detail === 0) marker.showResourcePopup();
             };

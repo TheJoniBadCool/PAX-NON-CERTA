@@ -261,7 +261,7 @@ chess rules.
   three-turn retreat from the last eligible target's location.
 - Mercenaries behave as normal Pawns/Horses for movement, stacks, sight, sieges,
   and raids. Gold coin markers identify them. They cannot gain XP or armour,
-  including through Free Upgrade, and do not consume ordinary recruitment limits.
+  even through Lucky Card upgrades, and do not consume ordinary recruitment limits.
   Defeated mercenaries retreat rather than becoming prisoners; winning casualties
   and siege attrition also retreat rather than dying. Normal routed penalties,
   return delays, and blocked re-entry apply; contracts keep ticking while routed.
@@ -449,15 +449,15 @@ chess rules.
   Each successful production check then yields two resources to the normal
   owner or chosen raider. Upgrades belong to individual sites, persist through
   conquest, and synchronize in multiplayer snapshots.
-- Lucky Cards cost 1 each of Gold, Horse, Metal, Food, and Wood during unlocked
-  planning on any round. Each purchase draws independently with equal chances from
-  General Taxes, Resources Burglar, Stop Sign, Bishop's Veil, Watchtower, Force March, Good Harvest Season,
-  Sabotage Grain Storages, Incite Rebellion, Prisoner Release, Rally Home, Harrass,
-  Free Upgrade, Blacksmith Gift, Builders Tax Cut, Expose Ambition, and Steal
-  Mission Plans, plus Intercept Messenger in online games with at least three
-  players; duplicates are allowed. Cards never expire.
+- Lucky Cards are purchased during unlocked planning on any round. Military
+  cards cost 2 Gold, 1 Metal, and 1 Horse; diplomacy/intrigue cards cost 3 Gold
+  and 1 Food; resources/upgrades cards cost 2 Gold, 1 Wood, and 1 Stone. Each
+  purchase draws independently with equal chances from the selected category;
+  duplicates are allowed and cards never expire. Intercept Messenger requires
+  at least three active players.
   The question-mark card button immediately left of the cart opens the private
-  hand as icons with description tooltips; its first card-plus icon buys another.
+  hand as three category rows with description tooltips; each row's card-plus
+  icon buys another card from that category.
   Select a card, then its resource/player/stack target or action button to
   consume it immediately.
   Cards may currently be used only during the owner's unlocked planning turn,
@@ -487,9 +487,8 @@ chess rules.
   include the revealed contents. Online snapshots include only the recipient's
   reports and restore them on reconnect. New matches clear all reports. Missing objectives and invalid
   targets do not consume the card. Reset Plans does not erase reports.
-- Free Upgrade applies one eligible Castle or armour upgrade without spending
-  resources. Blacksmith Gift applies only an eligible armour upgrade, and
-  Builders Tax Cut applies only an eligible Castle upgrade. All follow the normal
+- Blacksmith Gift applies only an eligible armour upgrade, and Builders Tax Cut
+  applies only an eligible Castle upgrade. Both follow the normal
   ownership, location, and level restrictions; resource sites cannot be targeted.
   Castle upgrades adjust ongoing siege timers and count toward Builder progress.
   Invalid targets do not consume the card.
