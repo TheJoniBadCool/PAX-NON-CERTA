@@ -6,7 +6,7 @@ const context = vm.createContext({
     Math: Object.create(Math), console,
     renderRetreatTable() {}, logAction() {}, coordsToNotation() { return 'test'; }
 });
-['constants', 'models', 'game-state', 'board-utils', 'movement-rules', 'battle-rules', 'retreat-rules'].forEach(name =>
+['constants', 'models', 'game-state', 'map-geometry', 'board-utils', 'movement-rules', 'battle-rules', 'retreat-rules'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, createUnit, getRoutedStacks, getRoutedStats, getUnitStats,

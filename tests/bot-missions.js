@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const context = vm.createContext({ console });
-for (const name of ['constants', 'models', 'game-state', 'board-utils', 'battle-rules',
+for (const name of ['constants', 'models', 'game-state', 'map-geometry', 'board-utils', 'battle-rules',
     'mission-rules', 'retreat-rules', 'prisoner-rules', 'bot-observation', 'bot-players']) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context);
 }

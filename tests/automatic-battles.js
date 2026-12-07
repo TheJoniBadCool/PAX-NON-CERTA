@@ -45,7 +45,7 @@ const context = vm.createContext({
     Multiplayer: { isHost: () => true, isPendingCommit: () => false }
 });
 [
-    'constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'diplomacy-rules', 'board-utils',
+    'constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'diplomacy-rules', 'map-geometry', 'board-utils',
     'capital-rules', 'movement-rules', 'planning-rules', 'battle-rules', 'retreat-rules', 'prisoner-rules',
     'objective-rules', 'siege-rules', 'resource-purchases', 'province-food', 'allied-resolution',
     'path-planning', 'game'

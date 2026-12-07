@@ -7,7 +7,7 @@ const context = vm.createContext({
     console,
     randomLevel() { return 0; }
 });
-['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'movement-rules', 'board-setup']
+['constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils', 'movement-rules', 'board-setup']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.gameState = vm.runInContext('new GameState()', context);
 
@@ -53,9 +53,9 @@ for (const size of api.sizes) {
         assert(r + dr >= 0 && r + dr < size && c + dc >= 0 && c + dc < size);
     }));
     assert.equal(api.createEmptySetupBoard(size).length, size);
-    assert.equal(api.getAdjacentMoves(0, 0).length, 3);
-    assert.equal(api.getAdjacentMoves(size - 1, size - 1).length, 3);
-    assert.equal(api.coordsToNotation(size - 1, size - 1), `${String.fromCharCode(64 + size)}1`);
+    assert(api.getAdjacentMoves(0, 0).length >= 2);
+    assert(api.getAdjacentMoves(size - 1, size - 1).length >= 2);
+    assert.equal(api.coordsToNotation(size - 1, size - 1), `T${size ** 2}`);
 }
 
 api.state.startingArmy = 'full';

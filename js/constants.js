@@ -84,6 +84,15 @@ const RESOURCE_TYPES = [
     { key: 'gold', label: 'Gold', icon: '🪙' },
     { key: 'stone', label: 'Stone', icon: '🪨' }
 ];
+const RESOURCE_MAP_SVGS = Object.fromEntries(Object.entries({
+    horse: '<path fill="#d9a066" d="m5 21 1-8-3-3 4-5 3-1 1-3 3 4 6 4-2 3-4-1 4 10z"/><circle cx="13" cy="7" r=".8" fill="#273342" stroke="none"/>',
+    food: '<path fill="none" d="M12 22V3m0 7L6 5m6 10-7-5m7 10-7-5m7-5 6-5m-6 10 7-5m-7 10 7-5"/><path fill="#edc64b" d="M12 2c-3 2-3 4 0 6 3-2 3-4 0-6zM4 3c0 4 2 6 6 6 0-4-2-6-6-6zm16 0c0 4-2 6-6 6 0-4 2-6 6-6zM3 9c0 4 2 6 7 6-1-4-3-6-7-6zm18 0c0 4-2 6-7 6 1-4 3-6 7-6z"/>',
+    wood: '<path fill="#a96f40" d="M5 6h14v14c-4 3-10 3-14 0z"/><ellipse cx="12" cy="6" rx="7" ry="4" fill="#e6bd7b"/><ellipse cx="12" cy="6" rx="3.5" ry="1.8" fill="none"/><path fill="none" d="M8 11v7m8-7v8"/>',
+    metal: '<path fill="#92bccb" d="M10 2h4l.6 3 2.5 1.4 2.9-.9 2 3.5-2.3 2.1v2.8L22 16l-2 3.5-2.9-.9-2.5 1.4-.6 3h-4l-.6-3-2.5-1.4-2.9.9L2 16l2.3-2.1v-2.8L2 9l2-3.5 2.9.9L9.4 5z"/><circle cx="12" cy="12.5" r="4" fill="#384b55"/>',
+    gold: '<circle cx="12" cy="12" r="10" fill="#edc64b"/><circle cx="12" cy="12" r="7" fill="none"/><path fill="none" d="M9 8h6m-6 8h6m-3-8v8"/>',
+    stone: '<path fill="#b5b8bb" d="m3 17 3-11 9-3 6 7-2 10-10 2z"/><path fill="none" d="m6 6 6 5 9-1m-9 1-3 11"/>'
+}).map(([key, artwork]) => [key,
+    `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" stroke="#40382a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${artwork}</svg>`]));
 const RESOURCE_MODES = {
     '8': { counts: [1, 2, 2, 1, 1, 1] },
     '12': { counts: [2, 3, 3, 2, 1, 1] },

@@ -222,6 +222,8 @@ const ctx = {
         ctx.customSetupModal.classList.remove('hidden');
     },
     isTowerGateMove: () => true, canMoveWholePiece: () => true, getSiegeAtSquare: () => null,
+    isAdjacentSquare: new Function('gameState', `${readSource('js/map-geometry.js')}
+        return (from, to) => getTerritoryDistance(from, to) === 1;`)(state),
     getSiegeForAttacker: () => null,
     isPawnRestTurn: () => state.round % 2 === 0, hasPlayerResources: () => true,
     hasForceMarchAllowance: () => false,
@@ -298,9 +300,12 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     return { isValidSavedSetup, cloneSetupBoard, updateCapitalResourceOption };
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
+    ${readSource('js/map-geometry.js')}
     ${readSource('js/board-utils.js')}
     return { towersAreSpaced, getProvinceResources, getProvinceIndex, isTowerPiece,
-        cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome };
+        cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome,
+        getTerritoryNeighbors, getTerritoryMap, getProvinceDistance,
+        getTerritoryDistance, getTerritoriesInRange };
 }`)({
     gameState: state,
     REBEL_PLAYER_ID: 0,
@@ -323,6 +328,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 }`)(ctx));
 Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/constants.js')}
+    ${readSource('js/map-geometry.js')}
     ${readSource('js/board-utils.js')}
     ${readSource('js/resource-purchases.js')}
     ${readSource('js/mercenaries.js')}
@@ -575,6 +581,9 @@ async function run() {
     failMatchStart = false;
     document.getElementById('btn-mp-start').handlers.click();
     assert(state.multiplayer && state.round === 1, 'Host should start a multiplayer game');
+    assert(!document.getElementById('game-room-code').classList.contains('hidden') &&
+        document.getElementById('game-room-code-value').innerText === document.getElementById('mp-room-code').innerText,
+        'The host sees the lobby room code during the match');
     const startedColors = ctx.PLAYERS.map(player => player.color);
     guest.emit('data', { type: 'color', color: startedColors[2] });
     assert(ctx.PLAYERS.every((player, index) => player.color === startedColors[index]) &&
@@ -1424,6 +1433,7 @@ async function run() {
         provinceResources: state.provinceResources, provinceOwners: Array(16).fill(null),
         resources: state.resources, activePlayers: state.activePlayers, eliminated: state.eliminated,
         scores: state.scores, diplomacy: state.diplomacy, round: state.round, boardSize: state.boardSize,
+        mapSeed: state.mapSeed,
         biomes: state.biomes, forceMarch: state.forceMarch[player - 1], sieges: state.sieges
     });
     ctx.BotPlayers = {
@@ -2165,6 +2175,8 @@ async function run() {
     assert(waitingAtEnd.sent.at(-1).type === 'reject' && waitingAtEnd.sent.at(-1).reason.includes('ended'),
         'Waiting players are notified when the game ends');
     multiplayer.onNewGameRequested();
+    assert(document.getElementById('game-room-code').classList.contains('hidden'),
+        'Returning to the lobby hides the in-game room code');
 
     document.getElementById('mp-code').value = 'ABCDE';
     document.getElementById('btn-mp-join').handlers.click();
@@ -2186,6 +2198,9 @@ async function run() {
     state.victoryPoints = 1;
     state.defeatPoints = -1;
     relay.connection.emit('data', sync);
+    assert(!document.getElementById('game-room-code').classList.contains('hidden') &&
+        document.getElementById('game-room-code-value').innerText === sync.code,
+        'Guests see the synchronized room code during the match');
     assert(ctx.PLAYERS.every((player, index) => player.color === sync.colors[index] &&
         playerColorProperties.get(`--p${player.id}-color`) === sync.colors[index]),
         'Client snapshots restore both player colors and rendered CSS colors');

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 function element() {
     const classes = new Set(['hidden']);
     return {
-        children: [], handlers: {}, style: {}, dataset: {}, innerText: '', className: '', title: '', disabled: false,
+        children: [], handlers: {}, style: { setProperty(name, value) { this[name] = value; } }, dataset: {}, innerText: '', className: '', title: '', disabled: false,
         classList: {
             add(value) { classes.add(value); },
             remove(value) { classes.delete(value); },
@@ -52,7 +52,7 @@ const context = vm.createContext({
         getBadge: () => ({ text: '', ready: false })
     }
 });
-['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'diplomacy-rules', 'board-utils',
+['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'diplomacy-rules', 'map-geometry', 'board-utils',
 'capital-rules',
     'movement-rules', 'planning-rules', 'battle-rules', 'siege-rules', 'retreat-rules', 'prisoner-rules',
     'objective-rules', 'mission-rules', 'board-renderer', 'resource-purchases', 'status-ui', 'battle-ui',
@@ -198,6 +198,7 @@ async function resolveTargetCollision(arrivalPlayers, stationaryPlayers = [], ro
 async function run() {
     reset();
     const foodTower = piece(1, ['r']);
+    foodTower.contents[0].gate = [1, 0];
     foodTower.contents[0].resourceStockpile = { food: 2 };
     state.board[0][0] = foodTower;
     state.selectedSquare = [0, 0];

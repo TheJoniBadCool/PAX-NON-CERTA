@@ -78,7 +78,7 @@ const context = vm.createContext({
     Multiplayer: { requestMercenaryAction(...args) { request = args; } },
     getSiegeAtSquare: () => null, logAction() {}
 });
-['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'resource-purchases',
+['constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils', 'resource-purchases',
     'mercenaries', 'mercenary-ui'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState(); ({

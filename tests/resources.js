@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 
 function element() {
     const node = {
-        children: [], className: '', title: '', innerText: '', html: '',
+        children: [], className: '', title: '', innerText: '', html: '', value: '',
         style: { setProperty() {} },
-        offsetWidth: 240, offsetHeight: 120,
+        offsetWidth: 240, offsetHeight: 120, clientWidth: 600, clientHeight: 600, clientLeft: 0, clientTop: 0,
         getBoundingClientRect() { return { left: 100, right: 120, top: 200, bottom: 220 }; },
         appendChild(child) {
             this.children.push(child);
@@ -15,6 +15,7 @@ function element() {
         },
         listeners: {},
         addEventListener(type, handler) { this.listeners[type] = handler; },
+        removeEventListener(type, handler) { if (this.listeners[type] === handler) delete this.listeners[type]; },
         animate(keyframes, options) { this.animation = { keyframes, options }; return {}; },
         showModal() { this.open = true; },
         close() { this.open = false; this.listeners.close?.(); },
@@ -46,6 +47,7 @@ const elements = new Map();
 const boardEl = element();
 const customSetupBoardEl = element();
 boardEl.parentElement = element();
+boardEl.parentElement.parentElement = element();
 const windowListeners = {};
 let pendingPress;
 let handledPurchase = 0;
@@ -77,7 +79,7 @@ const context = vm.createContext({
         refreshControls() {}, onBoardRendered() {}
     }
 });
-['constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'board-utils',
+['constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'map-geometry', 'board-utils',
 'resource-purchases', 'capital-rules', 'movement-rules', 'planning-rules', 'mission-rules', 'objective-rules',
     'board-setup', 'board-renderer', 'setup-renderer', 'status-ui', 'prisoner-rules'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
@@ -167,7 +169,10 @@ for (const size of [12, 16]) {
         const markers = boardEl.children.flatMap(square => square.children)
             .filter(child => child.className === 'province-resource');
         assert.equal(markers.length, Number(mode), 'One icon per resource-bearing province');
-        assert(markers.every(marker => !/\d/.test(marker.innerText) &&
+        assert(markers.every(marker => marker.children.length === 1 &&
+            marker.children[0].html.includes('<svg viewBox="0 0 24 24"') &&
+            marker.children[0]['aria-hidden'] === 'true' &&
+            marker['aria-label'] === marker.title &&
             /Production chance: \d+% per production check/.test(marker.title)));
         assert(boardEl.children.some(square => square.className.includes('sq-fog') &&
             square.children.some(child => child.className === 'province-resource')),
@@ -218,7 +223,9 @@ for (const size of [12, 16]) {
             const type = api.types.find(type => type.key === resource.type);
             for (const grid of [boardEl, preview]) {
                 assert(grid.children[resource.row * size + resource.column].children.some(child =>
-                    child.className === 'province-resource' && child.innerText === type.icon),
+                    child.className === 'province-resource' &&
+                    child.children.some(icon => icon['data-resource-type'] === type.key &&
+                        icon.html.includes('<svg'))),
                 'The board and preview display the stored resource position');
             }
         });
@@ -373,7 +380,7 @@ for (const size of [12, 16]) {
     api.renderBoard();
     const marker = boardEl.children[0].children.find(child =>
         child.className.includes('province-resource'));
-    assert(marker.innerText.includes('🌾') && marker.innerText.includes('🪙'),
+    assert.deepEqual(marker.children.map(icon => icon['data-resource-type']), ['food', 'gold'],
         'Several resource types may share a mountain square');
     const square = boardEl.children[0];
     square.closest = selector => selector === '.square' ? square : null;
@@ -384,13 +391,19 @@ for (const size of [12, 16]) {
     const beforeInspection = JSON.stringify(state);
     marker.onclick({ detail: 1, stopPropagation() { propagationStopped = true; } });
     assert(propagationStopped, 'Resource taps do not issue board orders');
-    assert(!boardEl.parentElement.children.some(child =>
+    assert(!boardEl.parentElement.parentElement.children.some(child =>
         !child.removed && child.className.includes('board-resource-popup')),
         'An ordinary click does not open the board popup');
     boardEl.listeners.contextmenu({ target: marker, preventDefault() {} });
-    const popup = boardEl.parentElement.children.at(-1);
+    const popup = boardEl.parentElement.parentElement.children.at(-1);
     assert(popup.className.includes('piece-tooltip') && popup.className.includes('board-resource-popup'),
         'Right-click opens a non-modal popup matching the unit list');
+    assert.equal(popup.style.left, '20px');
+    assert.equal(popup.style.top, '24px');
+    square.getBoundingClientRect = () => ({ left: 1000, right: 1100, top: 1000, bottom: 1100 });
+    boardEl.listeners['board-navigation']();
+    assert.equal(popup.style.left, '352px', 'A panned resource popup stays inside the viewport');
+    assert.equal(popup.style.top, '472px');
     const sites = popup.children[0].children;
     assert.deepEqual(sites.map(site => site.children[0].innerText), ['🌾 100%', '🪙 0%']);
     assert(sites.every(site => /data-purchase="resource"/.test(site.children[1].html)),
@@ -408,12 +421,12 @@ for (const size of [12, 16]) {
         pointerType: 'touch', pointerId: 1, clientX: 0, clientY: 0 });
     assert(pendingPress, 'Touching a resource starts the board long-press timer');
     pendingPress();
-    const touchPopup = boardEl.parentElement.children.at(-1);
+    const touchPopup = boardEl.parentElement.parentElement.children.at(-1);
     assert(touchPopup.className.includes('board-resource-popup'), 'A long press opens the resource popup');
     marker.onclick({ detail: 1, stopPropagation() {} });
     assert(!touchPopup.removed, 'The release click does not close the long-press popup');
     boardEl.listeners.contextmenu({ target: marker, preventDefault() {} });
-    assert.equal(boardEl.parentElement.children.at(-1), touchPopup,
+    assert.equal(boardEl.parentElement.parentElement.children.at(-1), touchPopup,
         'The synthetic context menu after a hold does not open a second popup');
     for (const listener of windowListeners.keydown) listener({ key: 'Escape' });
     assert(touchPopup.removed, 'Escape closes the board resource popup');
@@ -424,7 +437,7 @@ for (const size of [12, 16]) {
     const fractionalMarker = boardEl.children[size].children.find(child =>
         child.className.includes('province-resource'));
     fractionalMarker.onclick({ detail: 0, stopPropagation() {} });
-    const fractionalPopup = boardEl.parentElement.children.at(-1);
+    const fractionalPopup = boardEl.parentElement.parentElement.children.at(-1);
     assert(fractionalPopup.children[0].children[0].children[0].innerText.includes('12.5%'),
         'Keyboard activation opens the popup and preserves fractional production chances');
     const purchasesBeforeClick = handledPurchase;
@@ -432,7 +445,7 @@ for (const size of [12, 16]) {
     assert.equal(handledPurchase, purchasesBeforeClick + 1, 'The popup forwards upgrade clicks to the purchase flow');
     assert(fractionalPopup.removed, 'An upgrade click closes the resource popup');
     fractionalMarker.onclick({ detail: 0, stopPropagation() {} });
-    const outsidePopup = boardEl.parentElement.children.at(-1);
+    const outsidePopup = boardEl.parentElement.parentElement.children.at(-1);
     for (const listener of windowListeners.click) listener({ target: element() });
     assert(outsidePopup.removed, 'Clicking outside dismisses the non-modal popup');
     let unitPopupOpened = false;
@@ -967,13 +980,13 @@ state.reset();
 state.boardSize = 16;
 state.board = Array.from({ length: 16 }, () => Array(16).fill(null));
 state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
-state.board[0][0] = castle(1, 'capital-but-not-nearest');
+state.board[3][0] = castle(1, 'capital-but-not-nearest');
 state.board[1][0] = castle(1, 'nearest-first');
 state.board[1][2] = castle(1, 'nearest-second');
 state.capitalTowerIds[0] = 'capital-but-not-nearest-tower';
 state.provinceResources[0] = { type: 'wood', productionChance: 100, row: 1, column: 1, productionUpgraded: true };
 api.resolveResourceProduction(1, () => 0);
-assert.equal(state.board[0][0].contents[0].resourceStockpile?.wood || 0, 0,
+assert.equal(state.board[3][0].contents[0].resourceStockpile?.wood || 0, 0,
     'Ordinary production does not default to the capital');
 assert.equal(state.board[1][0].contents[0].resourceStockpile.wood, 2,
     'Equidistant nearest Towers break ties by first game order');

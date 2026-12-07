@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const context = vm.createContext({ console });
-for (const name of ['constants', 'models', 'board-utils', 'battle-rules', 'bot-observation', 'bot-players']) {
+for (const name of ['constants', 'models', 'map-geometry', 'board-utils', 'battle-rules', 'bot-observation', 'bot-players']) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context);
 }
 vm.runInContext(`
@@ -62,7 +62,8 @@ vm.runInContext(`
 const observe = vm.runInContext('getBotObservation', context);
 const observation = observe(1);
 assert.equal(observation.board[1][2][0].id, 'visible');
-assert.equal(observation.visibility[2][2], true);
+assert.equal(observation.visibility[2][2],
+    vm.runInContext('getTerritoryDistance([1, 1], [2, 2]) <= 1', context));
 assert.equal(observation.board[2][2].length, 0);
 assert.equal(observation.board[10][10].length, 0);
 assert.equal(observation.board[9][9][0].contents.length, 1);

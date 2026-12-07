@@ -1,13 +1,5 @@
 function getAdjacentMoves(r, c) {
-    const directions = [
-        [-1,-1], [-1,0], [-1,1],
-        [0,-1],          [0,1],
-        [1,-1],  [1,0],   [1,1]
-    ];
-    return directions
-        .map(([dr, dc]) => [r + dr, c + dc])
-        .filter(([tr, tc]) => tr >= 0 && tr < gameState.boardSize &&
-            tc >= 0 && tc < gameState.boardSize);
+    return getTerritoryNeighbors(r, c);
 }
 
 function isPawnRestTurn() {
@@ -44,7 +36,7 @@ function canUnitsEnterSquare(contents, square, player) {
     return getVisiblePieces(...square, player).every(target => canUnitsTarget(contents, target, player));
 }
 
-// Universal 1-Square Movement Rule in all 8 directions
+// Every mobile army moves across one shared territory edge.
 function getValidMovesForPiece(r, c) {
     const piece = getPieceAt(r, c, gameState.turnIndex + 1);
     if (!piece || isEliminatedPiece(piece) || isPlayerImmobilized(piece.player) ||
@@ -75,15 +67,7 @@ function getValidMovesForPiece(r, c) {
     const activePlayerId = gameState.turnIndex + 1;
     const currentPlans = gameState.plans[gameState.turnIndex];
 
-    const directions = [
-        [-1,-1], [-1,0], [-1,1],
-        [0,-1],          [0,1],
-        [1,-1],  [1,0],   [1,1]
-    ];
-
-    for (const [dr, dc] of directions) {
-        const tr = r + dr;
-        const tc = c + dc;
+    for (const [tr, tc] of getAdjacentMoves(r, c)) {
         if (tr >= 0 && tr < gameState.boardSize && tc >= 0 && tc < gameState.boardSize) {
             if (!isPassableSquare(tr, tc)) continue;
             if (!isTowerGateMove([r, c], [tr, tc])) continue;

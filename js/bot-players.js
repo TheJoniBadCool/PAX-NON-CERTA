@@ -1,6 +1,7 @@
 // Bot strategy operates on the same board and private information visible to its player.
 const BotPlayers = (() => {
-    const distance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+    const distance = (view, a, b) =>
+        getTerritoryDistance(a, b, getTerritoryMap(view.boardSize, view.mapSeed));
     const unitMatches = (piece, id) => piece.contents.some(unit => unit.id === id);
     const isTower = piece => piece.contents.some(unit => unit.type === 'r');
     const friendly = (view, player) => player === view.player || view.diplomacy.some(pair =>
@@ -39,7 +40,7 @@ const BotPlayers = (() => {
             .includes(mission.kind) && mission.targetUnit?.id === unit.id);
     const threats = (view, square, locations, radius = 2) => locations.filter(({ piece, square: other }) =>
         !friendly(view, piece.player) && !isTower(piece) && combat(piece).length &&
-        distance(square, other) <= radius);
+        distance(view, square, other) <= radius);
     const banned = (view, target) => target >= 1 && target <= PLAYERS.length && (view.objectives.some(objective =>
         objective.kind === 'pacifist' && !objective.attackedPlayer) ||
         missions(view).some(mission => ['no-attack-player', 'avoid-player'].includes(mission.kind) &&
@@ -73,17 +74,12 @@ const BotPlayers = (() => {
             locations.filter(({ piece }) => piece.player === player && piece.inspectable === false)
                 .forEach(({ square }) => {
                     const range = view.biomes[square[0]][square[1]] === 'forest' ? 1 : 2;
-                    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-                        if (!dr && !dc) continue;
-                        for (let step = 1; step <= range; step++) {
-                            const next = [square[0] + dr * step, square[1] + dc * step];
-                            if (next.some(value => value < 0 || value >= view.boardSize)) break;
-                            if (view.board[next[0]][next[1]].some(piece =>
-                                piece.player !== view.player)) break;
-                            add(next, weight, mission);
-                            if (view.board[next[0]][next[1]].length) break;
-                        }
-                    }
+                    getTerritoriesInRange(square, range,
+                        getTerritoryMap(view.boardSize, view.mapSeed),
+                        next => !view.board[next[0]][next[1]].length)
+                        .filter(({ square: next, distance }) => distance > 0 &&
+                            !view.board[next[0]][next[1]].some(piece => piece.player !== view.player))
+                        .forEach(({ square: next }) => add(next, weight, mission));
                 });
         };
         for (const mission of missions(view)) {
@@ -150,7 +146,7 @@ const BotPlayers = (() => {
             if (piece.player === view.player || friendly(view, piece.player) || banned(view, piece.player)) continue;
             if (!army.contents.some(unit => unit.type === 'p' && unit.prisonerOf == null)) continue;
             if (missions(view).some(mission => mission.kind === 'no-siege-castle' &&
-                (distance(square, mission.square) === 0 ||
+                (distance(view, square, mission.square) === 0 ||
                     piece.contents.some(unit => unit.castleId === mission.castleId)))) continue;
             let weight = piece.player === REBEL_PLAYER_ID ? 22 : 14;
             if (view.objectives.some(objective => objective.kind === 'expansionist' ||
@@ -226,9 +222,7 @@ const BotPlayers = (() => {
             const [r, c] = current.square;
             if (current.first && view.board[r][c].some(piece =>
                 piece.player === view.player || isTower(piece))) continue;
-            for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-                if (!dr && !dc) continue;
-                const next = [r + dr, c + dc];
+            for (const next of getTerritoryNeighbors(r, c, getTerritoryMap(view.boardSize, view.mapSeed))) {
                 if (next.some(value => value < 0 || value >= view.boardSize) ||
                     view.biomes[next[0]][next[1]] === 'mountain' || seen.has(key(next))) continue;
                 const sourceTower = view.board[r][c].find(isTower);
@@ -262,7 +256,7 @@ const BotPlayers = (() => {
         const risk = position => locations.reduce((sum, entry) => {
             if (friendly(view, entry.piece.player) || isTower(entry.piece) ||
                 !combat(entry.piece).length) return sum;
-            return sum + Math.max(0, 3 - distance(position, entry.square));
+            return sum + Math.max(0, 3 - distance(view, position, entry.square));
         }, 0);
         const currentRisk = risk(square);
         const options = [...routes(view, square, reserved).values()].filter(path => {
@@ -328,7 +322,7 @@ const BotPlayers = (() => {
                 continue;
             }
             if (view.immobilized) continue;
-            const defendingSiege = view.sieges?.find(siege => distance(siege.towerSquare, square) === 0);
+            const defendingSiege = view.sieges?.find(siege => distance(view, siege.towerSquare, square) === 0);
             if (defendingSiege) {
                 const defenders = combat(piece);
                 const gate = piece.contents.find(unit => unit.type === 'r')?.gate;
@@ -337,7 +331,7 @@ const BotPlayers = (() => {
                     view.visibility?.[entrance[0]]?.[entrance[1]] === true &&
                     (view.biomes[entrance[0]][entrance[1]] !== 'forest' ||
                         locations.some(entry => entry.piece.player === view.player &&
-                            distance(entry.square, entrance) === 1 &&
+                            distance(view, entry.square, entrance) === 1 &&
                             combat(entry.piece).some(unit => unit.type === 'b')));
                 const attackers = defendingSiege.attackers.flatMap(attacker =>
                     view.board[attacker.sourceSquare[0]][attacker.sourceSquare[1]]
@@ -345,7 +339,7 @@ const BotPlayers = (() => {
                 const hasProtectedUnit = piece.contents.some(unit => protectedUnit(view, unit));
                 if (!hasProtectedUnit && entranceVisible && defendingSiege.towerTimer <= 1 &&
                     attackers.length > 0 && defendingSiege.attackers.every(attacker =>
-                        distance(attacker.sourceSquare, entrance) === 0) &&
+                        distance(view, attacker.sourceSquare, entrance) === 0) &&
                     attackers.length === defendingSiege.attackers.length &&
                     attackers.every(attacker => attacker.inspectable === true) &&
                     attackers.every(attacker => !banned(view, attacker.player)) &&
@@ -364,10 +358,10 @@ const BotPlayers = (() => {
                 if (mission.kind === 'hold-province' && unitMatches(piece, mission.targetUnit?.id) &&
                     province(view, square) === mission.province) heldUnits.add(mission.targetUnit.id);
                 if (mission.kind === 'hold-nearby' && unitMatches(piece, mission.targetUnit?.id) &&
-                    distance(square, mission.square) === 0) heldUnits.add(mission.targetUnit.id);
+                    distance(view, square, mission.square) === 0) heldUnits.add(mission.targetUnit.id);
                 if (['raid-three', 'raid-count'].includes(mission.kind) &&
                     view.provinceOwners[mission.province] === mission.targetPlayer &&
-                    distance(square, mission.square) === 0) {
+                    distance(view, square, mission.square) === 0) {
                     const raiders = units.filter(unit => ['p', 'n'].includes(unit.type));
                     const keeper = raiders.find(unit => heldUnits.has(unit.id)) || raiders[0];
                     if (keeper) heldUnits.add(keeper.id);
@@ -393,7 +387,7 @@ const BotPlayers = (() => {
                 continue;
             }
             const raidingSite = (view.resourceSites || []).find(site =>
-                distance(square, site.square) === 0 &&
+                distance(view, square, site.square) === 0 &&
                 (!view.provinceOwners[site.province] || !friendly(view, view.provinceOwners[site.province])) &&
                 units.some(unit => ['p', 'n'].includes(unit.type)) &&
                 (view.resources[view.player - 1][site.type] || 0) < 3);
@@ -430,7 +424,7 @@ const BotPlayers = (() => {
                 const target = locations.find(entry => isTower(entry.piece) &&
                     !friendly(view, entry.piece.player) && !banned(view, entry.piece.player) &&
                     !missions(view).some(mission => mission.kind === 'no-siege-castle' &&
-                        (distance(entry.square, mission.square) === 0 ||
+                        (distance(view, entry.square, mission.square) === 0 ||
                             entry.piece.contents.some(unit => unit.castleId === mission.castleId))) &&
                     reachable.get(entry.square.join(':'))?.steps === 1);
                 const goals = targets(view, piece, locations).flatMap(goal => {
@@ -440,9 +434,9 @@ const BotPlayers = (() => {
                         (1 + path.steps) }] : [];
                 });
                 const siegeValue = target ? Math.max(0, ...goals.filter(goal =>
-                    distance(goal.square, target.square) === 0).map(goal => goal.value)) : 0;
+                    distance(view, goal.square, target.square) === 0).map(goal => goal.value)) : 0;
                 const betterMission = goals.some(goal => goal.mission &&
-                    distance(goal.square, target?.square || square) !== 0 && goal.value > siegeValue);
+                    distance(view, goal.square, target?.square || square) !== 0 && goal.value > siegeValue);
                 if (target && !betterMission) {
                     orders.push({ pieceId: piece.id, from: square, to: target.square,
                         pieceType: piece.type, contents: piece.contents });
@@ -542,7 +536,7 @@ const BotPlayers = (() => {
                     return splitting || !units.some(unit => unit.type === 'p') ||
                         siegeBudget.food < 1 || siegeBudget.wood < 1 ||
                         missions(view).some(mission => mission.kind === 'no-siege-castle' &&
-                            (distance(step, mission.square) === 0 ||
+                            (distance(view, step, mission.square) === 0 ||
                                 target.contents.some(unit => unit.castleId === mission.castleId)));
                 }
                 return attackProbability(view, army, target, step) < 0.55;
@@ -570,9 +564,9 @@ const BotPlayers = (() => {
                 const separate = splitting || movingUnits.length < units.length;
                 if (target && (banned(view, target.player) || separate && isTower(target))) continue;
                 if (target && isTower(target) && missions(view).some(mission =>
-                    mission.kind === 'no-siege-castle' && (distance(choice.step, mission.square) === 0 ||
+                    mission.kind === 'no-siege-castle' && (distance(view, choice.step, mission.square) === 0 ||
                         target.contents.some(unit => unit.castleId === mission.castleId)))) continue;
-                if (ownTarget && (distance(choice.step, choice.square) !== 0 ||
+                if (ownTarget && (distance(view, choice.step, choice.square) !== 0 ||
                     reservedPieces.has(ownTarget.id)) ||
                     destination.some(other => other.player !== view.player &&
                         friendly(view, other.player) && isTower(other)) ||
@@ -712,7 +706,7 @@ const BotPlayers = (() => {
             !isTower(entry.piece) && combat(entry.piece).length);
         const score = entry => {
             const nearest = hostile.reduce((best, enemy) =>
-                Math.min(best, distance(entry.square, enemy.square)), view.boardSize);
+                Math.min(best, distance(view, entry.square, enemy.square)), view.boardSize);
             const threatened = nearest <= 2;
             const defending = isTower(entry.piece) && threatened;
             return (defending ? 12 : 0) + (threatened ? 5 : 0) +

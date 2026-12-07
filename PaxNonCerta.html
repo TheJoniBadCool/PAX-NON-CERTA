@@ -17,23 +17,25 @@
             </div>
         </div>
         <div class="header-actions">
+            <button id="btn-hide-header" class="btn btn-secondary" type="button"
+                aria-controls="site-header" aria-expanded="true">Hide Header</button>
+            <button id="btn-board-layout" class="btn btn-secondary board-layout-toggle" type="button"
+                aria-pressed="true" aria-controls="board-dashboard" title="Toggle the board-left layout; narrow screens use the stacked layout">Board left layout</button>
             <button id="btn-toggle-combat-log" class="btn btn-secondary log-toggle" type="button"
                 aria-controls="combat-log-panel" aria-expanded="false" aria-label="Show combat log">📜 Show Log</button>
             <button id="btn-edit-names" class="btn btn-secondary hidden" type="button">👤 Names</button>
             <button id="btn-menu" class="btn btn-secondary">🏠 Menu</button>
             <button id="btn-rules" class="btn btn-secondary">📖 Rules</button>
             <button id="btn-restart" class="btn btn-primary">🔄 New Game</button>
-            <button id="btn-hide-header" class="btn btn-secondary" type="button"
-                aria-controls="site-header" aria-expanded="true">Hide Header</button>
         </div>
     </header>
     <button id="btn-show-header" class="btn btn-secondary show-header hidden" type="button"
         aria-controls="site-header" aria-expanded="false">Show Header</button>
 
-    <main class="combat-log-hidden">
+    <main class="combat-log-hidden layout-board-left">
         <!-- Board and player status -->
         <section class="board-container">
-            <div class="board-dashboard">
+            <div id="board-dashboard" class="board-dashboard">
                 <div class="board-top-controls">
                     <div class="board-objectives">
                         <section id="objectives-panel" class="objectives-panel hidden" aria-labelledby="objectives-title">
@@ -127,9 +129,28 @@
                     </div>
                 </div>
             <div class="board-wrapper">
+              <div id="board-map" class="board-map">
                 <div id="board" class="chessboard" aria-label="Board divided into 16 provinces"></div>
                 <svg id="plan-arrows" class="plan-arrows" viewBox="0 0 16 16" aria-hidden="true"></svg>
                 <div id="movement-animation-layer" class="movement-animation-layer"></div>
+              </div>
+                <div id="piece-tooltip" class="piece-tooltip hidden">
+                    <div id="province-food-control" class="province-food-control hidden"></div>
+                    <button id="btn-storm-castle" class="btn btn-amber" type="button" hidden>Storm Castle</button>
+                    <button id="btn-cancel-siege" class="btn btn-secondary" hidden>🏹 Leave Siege</button>
+                    <button id="btn-sally-out" class="btn btn-amber" hidden>⚔️ Sally Out</button>
+                    <div id="piece-tooltip-units" class="piece-tooltip-units"></div>
+                    <div id="castle-recruit-options" class="castle-recruit-options hidden"></div>
+                    <div id="piece-tooltip-selection" class="piece-tooltip-selection">
+                        <span id="piece-tooltip-count" role="status" aria-live="polite">0 selected</span>
+                        <button id="btn-choose-destination" class="btn btn-amber" type="button" aria-label="Choose destination" title="Choose destination" disabled><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 8l6 8M9 8l-6 8M12 12h10m-3-3 3 3-3 3"/><circle cx="27" cy="12" r="3"/></svg></button>
+                    </div>
+                    <button id="btn-close-piece-tooltip" class="piece-tooltip-close" type="button" aria-label="Close unit list">×</button>
+                </div>
+                <div id="siege-prepare-popup" class="siege-prepare-popup hidden">
+                    <span id="siege-prepare-control"></span>
+                    <button id="btn-close-siege-prepare" type="button" class="piece-tooltip-close" aria-label="Close siege popup">×</button>
+                </div>
                 <svg id="battle-connector" class="battle-connector hidden" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                     <line id="battle-connector-line" x1="0" y1="0" x2="0" y2="0"></line>
                     <circle id="battle-connector-target" cx="0" cy="0" r="1.2"></circle>
@@ -182,23 +203,6 @@
                     </div>
                 </div>
 
-                <div id="piece-tooltip" class="piece-tooltip hidden">
-                    <div id="province-food-control" class="province-food-control hidden"></div>
-                    <button id="btn-storm-castle" class="btn btn-amber" type="button" hidden>Storm Castle</button>
-                    <button id="btn-cancel-siege" class="btn btn-secondary" hidden>🏹 Leave Siege</button>
-                    <button id="btn-sally-out" class="btn btn-amber" hidden>⚔️ Sally Out</button>
-                    <div id="piece-tooltip-units" class="piece-tooltip-units"></div>
-                    <div id="castle-recruit-options" class="castle-recruit-options hidden"></div>
-                    <div id="piece-tooltip-selection" class="piece-tooltip-selection">
-                        <span id="piece-tooltip-count" role="status" aria-live="polite">0 selected</span>
-                        <button id="btn-choose-destination" class="btn btn-amber" type="button" aria-label="Choose destination" title="Choose destination" disabled><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 8l6 8M9 8l-6 8M12 12h10m-3-3 3 3-3 3"/><circle cx="27" cy="12" r="3"/></svg></button>
-                    </div>
-                    <button id="btn-close-piece-tooltip" class="piece-tooltip-close" type="button" aria-label="Close unit list">×</button>
-                </div>
-                <div id="siege-prepare-popup" class="siege-prepare-popup hidden">
-                    <span id="siege-prepare-control"></span>
-                    <button id="btn-close-siege-prepare" type="button" class="piece-tooltip-close" aria-label="Close siege popup">×</button>
-                </div>
             </div>
             <div id="purchase-requirements" class="purchase-requirements hidden" role="tooltip"></div>
                 <div class="player-cards">
@@ -370,12 +374,13 @@
                 <span id="map-seed-display"></span>
             </div>
             <div id="hint-text" style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-muted); text-align: center;">
-                Click or tap a piece to select it, then an adjacent square to queue a 1-step move. Right-click or long-press for its unit list; click a catapult or besieged tower for siege actions.
+                Click or tap a piece to select it, then a territory sharing an edge to queue a 1-step move. Right-click or long-press for its unit list; click a catapult or besieged tower for siege actions.
             </div>
             <div style="font-size: 0.7rem; color: var(--text-muted); text-align: center; margin-top: 0.25rem;">
                 <span style="color: #22c55e;">━ Green: movement, merge, transfer</span> ·
                 <span style="color: #ef4444;">━ Red: likely battle</span>
             </div>
+            <div id="game-room-code" class="game-room-code hidden">Room code: <strong id="game-room-code-value"></strong></div>
         </section>
 
         <!-- Right Sidebar: Log & Round -->
@@ -487,8 +492,8 @@
                     <div class="setup-option">
                         <label class="mp-field" for="mp-board-size">Board size
                             <select id="mp-board-size">
-                                <option value="12" selected>12 × 12</option>
-                                <option value="16">16 × 16</option>
+                                <option value="12" selected>144 territories</option>
+                                <option value="16">256 territories</option>
                                 <option value="20">20 × 20</option>
                                 <option value="24">24 × 24</option>
                             </select>
@@ -612,7 +617,7 @@
                 <h3>Place Starting Pieces</h3>
             </div>
             <div class="modal-body custom-setup-body">
-                <div id="custom-setup-status">Select a player and piece, then click or tap a board square to place it. Same-player pieces stack.</div>
+                <div id="custom-setup-status">Select a player and piece, then click or tap a territory to place it. Same-player pieces stack.</div>
                 <div class="map-preview-controls">
                     <label class="mp-field" for="custom-map-seed">Map seed
                         <input id="custom-map-seed" type="text" maxlength="64" placeholder="Generate one or enter a seed">
@@ -735,6 +740,7 @@
     <script src="js/objective-rules.js"></script>
     <script src="js/mission-rules.js"></script>
     <script src="js/setup-utils.js"></script>
+    <script src="js/map-geometry.js"></script>
     <script src="js/board-utils.js"></script>
     <script src="js/resource-purchases.js"></script>
     <script src="js/mercenaries.js"></script>
@@ -761,6 +767,8 @@
     <script src="js/rules-guide.js"></script>
     <script src="js/private-chat.js"></script>
     <script src="js/header-toggle.js"></script>
+    <script src="js/board-layout.js"></script>
+    <script src="js/board-navigation.js"></script>
     <script src="js/bot-observation.js"></script>
     <script src="js/bot-players.js"></script>
     <script src="js/game.js"></script>

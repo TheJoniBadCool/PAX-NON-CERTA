@@ -57,7 +57,7 @@ const context = vm.createContext({
     }
 });
 [
-    'constants', 'models', 'game-state', 'planning-timer', 'diplomacy-rules', 'setup-utils', 'board-utils',
+    'constants', 'models', 'game-state', 'planning-timer', 'diplomacy-rules', 'setup-utils', 'map-geometry', 'board-utils',
     'capital-rules', 'battle-rules',
     'siege-rules', 'movement-rules', 'planning-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'mission-rules',
     'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'mercenaries', 'status-ui',

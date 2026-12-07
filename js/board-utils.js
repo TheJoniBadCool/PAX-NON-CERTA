@@ -1,5 +1,5 @@
 function coordsToNotation(r, c) {
-    return `${String.fromCharCode(65 + c)}${gameState.boardSize - r}`;
+    return `T${r * gameState.boardSize + c + 1}`;
 }
 
 function getBiome(r, c) {
@@ -19,22 +19,19 @@ function getFogVisibility(viewer = null) {
     const viewers = PLAYERS.map(player => player.id).filter(player =>
         baseViewers.some(other => arePlayersFriendly(player, other)));
     const owners = getProvinceOwners(gameState.board);
+    const map = getTerritoryMap();
     const visibleProvinces = owners.map((_, province) => owners.some((other, index) =>
         viewers.includes(other) &&
-        Math.max(Math.abs(Math.floor(province / 4) - Math.floor(index / 4)),
-            Math.abs(province % 4 - index % 4)) <= 1));
+        (province === index || map.provinceNeighbors[index].includes(province))));
     if (gameState.fogSight === 'small') {
         owners.forEach((owner, index) => {
             if (!viewers.includes(owner)) return;
-            const row = Math.floor(index / 4);
-            const column = index % 4;
-            const startRow = Math.max(0, Math.floor(row * size / 4) - 2);
-            const endRow = Math.min(size, Math.floor((row + 1) * size / 4) + 2);
-            const startColumn = Math.max(0, Math.floor(column * size / 4) - 2);
-            const endColumn = Math.min(size, Math.floor((column + 1) * size / 4) + 2);
-            for (let r = startRow; r < endRow; r++) {
-                for (let c = startColumn; c < endColumn; c++) visible[r][c] = true;
-            }
+            gameState.board.forEach((row, r) => row.forEach((_, c) => {
+                if (getProvinceIndex(r, c, size) !== index) return;
+                getTerritoriesInRange([r, c], 2, map).forEach(({ square: [rr, cc] }) => {
+                    visible[rr][cc] = true;
+                });
+            }));
         });
     }
     gameState.board.forEach((row, r) => row.forEach((square, c) => {
@@ -43,39 +40,23 @@ function getFogVisibility(viewer = null) {
         if (!scouts.length) return;
         const radius = Math.max(...scouts.map(piece => (gameState.fogSight === 'large' ? 2 : 1) +
             (getCombatContents(piece).some(unit => getUnitType(unit) === 'b') ? 1 : 0)));
-        for (let rr = Math.max(0, r - radius); rr <= Math.min(size - 1, r + radius); rr++) {
-            for (let cc = Math.max(0, c - radius); cc <= Math.min(size - 1, c + radius); cc++) {
-                visible[rr][cc] = true;
-            }
-        }
+        getTerritoriesInRange([r, c], radius, map).forEach(({ square: [rr, cc] }) => {
+            visible[rr][cc] = true;
+        });
     }));
     gameState.watchtowers?.forEach(watchtower => {
         if (!viewers.includes(watchtower.player) || watchtower.untilRound < gameState.round) return;
-        for (let r = Math.max(0, watchtower.row - 2); r <= Math.min(size - 1, watchtower.row + 2); r++) {
-            for (let c = Math.max(0, watchtower.column - 2); c <= Math.min(size - 1, watchtower.column + 2); c++) {
-                visible[r][c] = true;
-            }
-        }
+        getTerritoriesInRange([watchtower.row, watchtower.column], 2, map)
+            .forEach(({ square: [r, c] }) => { visible[r][c] = true; });
     });
     return visible;
 }
 
 function hasNearbyBishop(r, c, player, maxDistance = 2) {
-    for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-            if (!dr && !dc) continue;
-            for (let distance = 1; distance <= maxDistance; distance++) {
-                const row = r + dr * distance;
-                const column = c + dc * distance;
-                if (row < 0 || column < 0 || row >= gameState.boardSize || column >= gameState.boardSize) break;
-                const pieces = getPiecesAt(row, column);
-                if (pieces.some(piece => piece.player === player &&
-                    getCombatContents(piece).some(unit => getUnitType(unit) === 'b'))) return true;
-                if (pieces.length) break;
-            }
-        }
-    }
-    return false;
+    return getTerritoriesInRange([r, c], maxDistance, getTerritoryMap(),
+        square => !getPiecesAt(...square).length).some(({ square, distance }) =>
+        distance > 0 && getPiecesAt(...square).some(piece => piece.player === player &&
+            getCombatContents(piece).some(unit => getUnitType(unit) === 'b')));
 }
 
 function isPieceInvisible(piece) {
@@ -229,6 +210,20 @@ function getResourcePosition(resource, province, size, biomes) {
 
 let closeBoardResourcePopup = null;
 
+function positionBoardPopup(popup, anchor, alignLeft = false) {
+    const viewport = boardEl.parentElement.parentElement;
+    const viewportRect = viewport.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const left = (alignLeft ? anchorRect.left : anchorRect.right) - viewportRect.left - viewport.clientLeft;
+    const top = anchorRect.top - viewportRect.top - viewport.clientTop;
+    const bottom = anchorRect.bottom - viewportRect.top - viewport.clientTop;
+    const maxLeft = Math.max(8, viewport.clientWidth - popup.offsetWidth - 8);
+    const maxTop = Math.max(8, viewport.clientHeight - popup.offsetHeight - 8);
+    popup.style.left = `${Math.max(8, Math.min(left, maxLeft))}px`;
+    const above = top - popup.offsetHeight - 4;
+    popup.style.top = `${Math.max(8, Math.min(above >= 8 ? above : bottom + 4, maxTop))}px`;
+}
+
 function showResourcePopup(sites, anchor, interactive = false) {
     if (closeBoardResourcePopup) closeBoardResourcePopup();
     const popup = document.createElement(interactive ? 'div' : 'dialog');
@@ -271,6 +266,7 @@ function showResourcePopup(sites, anchor, interactive = false) {
         const dismiss = () => {
             window.removeEventListener('click', outsideClick, true);
             window.removeEventListener('keydown', escape);
+            boardEl.removeEventListener('board-navigation', reposition);
             hideRequirements();
             popup.remove();
             closeBoardResourcePopup = null;
@@ -281,6 +277,7 @@ function showResourcePopup(sites, anchor, interactive = false) {
         const escape = event => {
             if (event.key === 'Escape') dismiss();
         };
+        const reposition = () => positionBoardPopup(popup, anchor.parentElement);
         closeBoardResourcePopup = dismiss;
         close.addEventListener('click', dismiss);
         popup.addEventListener('click', event => {
@@ -288,13 +285,11 @@ function showResourcePopup(sites, anchor, interactive = false) {
             handlePurchaseClick(event);
             if (closeBoardResourcePopup) closeBoardResourcePopup();
         });
-        boardEl.parentElement.appendChild(popup);
+        boardEl.parentElement.parentElement.appendChild(popup);
         window.addEventListener('click', outsideClick, true);
         window.addEventListener('keydown', escape);
-        const square = anchor.parentElement;
-        popup.style.left = `${Math.max(8, Math.min(square.offsetLeft + square.offsetWidth, boardEl.clientWidth - popup.offsetWidth - 8))}px`;
-        const above = square.offsetTop - popup.offsetHeight - 4;
-        popup.style.top = `${above >= 8 ? above : Math.min(square.offsetTop + square.offsetHeight + 4, boardEl.clientHeight - popup.offsetHeight - 8)}px`;
+        boardEl.addEventListener('board-navigation', reposition);
+        reposition();
         return;
     }
     close.addEventListener('click', () => popup.close());
@@ -347,7 +342,13 @@ function renderProvinceResource(square, r, c, resources, size, biomes = gameStat
             square.appendChild(marker);
         } else marker.classList.add('province-resource-multiple');
         sites.push({ resource, province, index });
-        marker.innerText += RESOURCE_TYPES.find(type => type.key === resource.type).icon;
+        marker.style.setProperty('--resource-count', sites.length);
+        const icon = document.createElement('span');
+        icon.className = 'resource-map-icon';
+        icon.innerHTML = RESOURCE_MAP_SVGS[resource.type];
+        icon.setAttribute('data-resource-type', resource.type);
+        icon.setAttribute('aria-hidden', 'true');
+        marker.appendChild(icon);
         marker.title += `${marker.title ? '; ' : ''}${title}`;
         marker.setAttribute('aria-label', marker.title);
     }
@@ -603,9 +604,7 @@ function resolveResourceProduction(completedRound, random = Math.random) {
                     let nearest = null;
                     let nearestDistance = Infinity;
                     towers.forEach(tower => {
-                        const rowDistance = tower.row - position[0];
-                        const columnDistance = tower.column - position[1];
-                        const distance = rowDistance * rowDistance + columnDistance * columnDistance;
+                        const distance = getTerritoryDistance([tower.row, tower.column], position);
                         if (distance < nearestDistance) {
                             nearest = tower;
                             nearestDistance = distance;
@@ -634,7 +633,7 @@ function resolveResourceProduction(completedRound, random = Math.random) {
     return true;
 }
 
-function towersAreSpaced(board) {
+function towersAreSpaced(board, map = getTerritoryMap(board.length)) {
     const towers = [];
     for (let r = 0; r < board.length; r++) {
         for (let c = 0; c < board[r].length; c++) {
@@ -642,7 +641,7 @@ function towersAreSpaced(board) {
             if (!piece || piece.player === REBEL_PLAYER_ID ||
                 !getPieceContents(piece).some(unit => getUnitType(unit) === 'r')) continue;
             if (towers.some(([tr, tc]) =>
-                Math.max(Math.abs(tr - r), Math.abs(tc - c)) < 3)) return false;
+                getTerritoryDistance([tr, tc], [r, c], map) < 3)) return false;
             towers.push([r, c]);
         }
     }
@@ -668,7 +667,8 @@ function isTowerGateMove(from, to) {
 }
 
 function isAdjacentSquare(first, second) {
-    return Math.max(Math.abs(first[0] - second[0]), Math.abs(first[1] - second[1])) === 1;
+    return getTerritoryNeighbors(...first).some(square =>
+        square[0] === second[0] && square[1] === second[1]);
 }
 
 function isEliminatedPiece(piece) {

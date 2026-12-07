@@ -1,4 +1,4 @@
-// Run with: cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/board-utils.js js/resource-purchases.js js/capital-rules.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/board-setup.js js/setup-actions.js js/board-renderer.js tests/tower-gates.js | gjs /dev/stdin
+// Run with: cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/map-geometry.js js/board-utils.js js/resource-purchases.js js/capital-rules.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/board-setup.js js/setup-actions.js js/board-renderer.js tests/tower-gates.js | gjs /dev/stdin
 const gameState = new GameState();
 gameState.boardSize = 16;
 gameState.startingPosition = 'corner';
@@ -66,7 +66,8 @@ for (let run = 0; run < 300; run++) {
             assert(r >= minR && r <= maxR && c >= minC && c <= maxC,
                 'Player castles must remain in their starting corner province');
             const gate = getTowerGate(piece);
-            assert(Math.abs(gate[0]) + Math.abs(gate[1]) === 1, 'Gate must be cardinal');
+            assert(isAdjacentSquare([r, c], [r + gate[0], c + gate[1]]),
+                'Gate must share a territory edge');
             assert(r + gate[0] >= 0 && r + gate[0] < 16 &&
                 c + gate[1] >= 0 && c + gate[1] < 16, 'Gate must be on the board');
             assert(getPieceContents(piece).filter(unit => unit.type === 'r')
@@ -92,7 +93,7 @@ custom[0][0] = makePiece(1, 'r', 'corner');
 gameState.activePlayers = [true, true, false, false];
 initBoard(custom);
 assert(!custom[0][0].contents[0].gate, 'Starting a match must not alter the saved setup');
-assert([[0, 1], [1, 0]].some(gate =>
+assert(getAdjacentMoves(0, 0).some(gate =>
     gate[0] === getTowerGate(gameState.board[0][0])[0] &&
     gate[1] === getTowerGate(gameState.board[0][0])[1]), 'Corner gate must point in bounds');
 
@@ -177,7 +178,7 @@ assert(getTowerGate(merged)[0] === -1 && getTowerGate(merged)[1] === 0,
 
 function element() {
     return {
-        children: [], style: {}, className: '', innerText: '', title: '',
+        children: [], style: { setProperty(name, value) { this[name] = value; } }, className: '', innerText: '', title: '',
         classList: { add() {} },
         appendChild(child) { this.children.push(child); },
         setAttribute(name, value) { this[name] = value; }
@@ -195,16 +196,15 @@ gameState.plans = [[], [], [], []];
 gameState.turnIndex = 0;
 gameState.selectedSquare = null;
 gameState.validMoves = [];
-for (const [gate, direction, glyph] of [
-    [[-1, 0], 'north', '▲'], [[1, 0], 'south', '▼'],
-    [[0, -1], 'west', '◀'], [[0, 1], 'east', '▶']
-]) {
-    captured.gate = gate;
+for (const target of getAdjacentMoves(5, 5)) {
+    captured.gate = [target[0] - 5, target[1] - 5];
     boardEl.children = [];
     renderBoard();
-    const arrow = boardEl.children[5 * 16 + 5].children.find(child => child.className === `tower-gate tower-gate-${direction}`);
-    assert(arrow && arrow.innerText === glyph && arrow['aria-label'].includes(direction),
-        `The ${direction} gate must render the matching arrow`);
+    const arrow = boardEl.children[5 * 16 + 5].children.find(child => child.className === 'tower-gate territory-gate');
+    assert(arrow && arrow.innerHTML.includes('<svg viewBox="0 0 16 16"') &&
+        arrow.innerHTML.includes('stroke="#263322"') && arrow.role === 'img' &&
+        arrow['aria-label'].includes(coordsToNotation(...target)) &&
+        arrow.style.transform.includes('rotate('), 'The gate arrow points toward its neighboring territory');
 }
 
 print('Tower gate checks passed');

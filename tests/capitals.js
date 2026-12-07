@@ -31,7 +31,7 @@ const context = vm.createContext({
         }
     }
 });
-['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'capital-rules', 'resource-purchases', 'status-ui'].forEach(name =>
+['constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils', 'capital-rules', 'resource-purchases', 'status-ui'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, initializeCapitals, reconcileCapitals, isCapitalTower, createUnit,

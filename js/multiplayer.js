@@ -164,8 +164,14 @@ const Multiplayer = (() => {
         setStatus('');
     }
 
+    function showGameRoomCode() {
+        $('game-room-code-value').innerText = m.code;
+        $('game-room-code').classList.remove('hidden');
+    }
+
     function showLobby() {
         hideAllModals();
+        $('game-room-code').classList.add('hidden');
         connectView.classList.add('hidden');
         lobbyView.classList.remove('hidden');
         mpModal.classList.remove('hidden');
@@ -653,7 +659,8 @@ const Multiplayer = (() => {
         const forcedPieces = new Set();
         for (const entry of plan) {
             if (!entry || !isSquare(entry.from) || !isSquare(entry.to)) return null;
-            if (Math.max(Math.abs(entry.from[0] - entry.to[0]), Math.abs(entry.from[1] - entry.to[1])) > 1) return null;
+            if ((entry.from[0] !== entry.to[0] || entry.from[1] !== entry.to[1]) &&
+                !isAdjacentSquare(entry.from, entry.to)) return null;
             const piece = getPieceAt(...entry.from, index + 1);
             if (!piece || piece.player !== index + 1) return null;
             if (entry.forceMarch !== undefined && entry.forceMarch !== true) return null;
@@ -794,6 +801,7 @@ const Multiplayer = (() => {
             gameState.turnIndex = m.myIndex;
             m.gameId++;
             m.started = true;
+            showGameRoomCode();
             hideAllModals();
             if (gameState.phase === 'STARTING_POSITION') chooseBotStartingProvinces();
             renderStartingPositionSelection();
@@ -1866,6 +1874,7 @@ const Multiplayer = (() => {
         const isNewGame = !m.started || message.gameId !== m.gameId;
         const isNewRound = isNewGame || game.round !== gameState.round;
         m.started = true;
+        showGameRoomCode();
         $('btn-edit-names').classList.remove('hidden');
         m.gameId = message.gameId;
         if (isNewGame) {

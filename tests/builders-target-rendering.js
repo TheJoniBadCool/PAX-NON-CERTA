@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 function element() {
     const classes = new Set();
     return {
-        children: [], style: {}, className: '', title: '',
+        children: [], style: { setProperty(name, value) { this[name] = value; } }, className: '', title: '',
         classList: { add(name) { classes.add(name); }, contains(name) { return classes.has(name); } },
         appendChild(child) { this.children.push(child); },
         setAttribute() {},
@@ -20,7 +20,7 @@ const context = vm.createContext({
     renderPlanArrows() {}, renderRetreatTable() {},
     getPendingBoardLuckyCardTargets: () => [{ row: 5, column: 7 }, { row: 8, column: 3 }]
 });
-['constants', 'models', 'game-state', 'board-utils', 'capital-rules', 'board-renderer'].forEach(name =>
+['constants', 'models', 'game-state', 'map-geometry', 'board-utils', 'capital-rules', 'board-renderer'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState(); ({ state: gameState, renderBoard })`, context);
 api.state.board = Array.from({ length: 12 }, () => Array(12).fill(null));

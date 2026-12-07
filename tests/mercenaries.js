@@ -10,7 +10,7 @@ const context = vm.createContext({
     logAction() {}, renderRetreatTable() {}, isPubliclyVisiblePiece: () => true
 });
 [
-    'constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'diplomacy-rules',
+    'constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils', 'diplomacy-rules',
     'resource-purchases', 'mercenaries', 'capital-rules', 'movement-rules',
     'battle-rules', 'siege-rules', 'retreat-rules', 'province-food'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));

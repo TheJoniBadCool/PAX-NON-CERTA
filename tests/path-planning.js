@@ -1,4 +1,4 @@
-// Run with: gjs -c "$(cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/board-utils.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/path-planning.js js/plan-renderer.js tests/path-planning.js)"
+// Run with: gjs -c "$(cat js/constants.js js/models.js js/game-state.js js/setup-utils.js js/map-geometry.js js/board-utils.js js/movement-rules.js js/siege-rules.js js/planning-rules.js js/path-planning.js js/plan-renderer.js tests/path-planning.js)"
 const gameState = new GameState();
 const SIEGE_COST = { food: 1, wood: 1 };
 const planArrowsEl = { setAttribute() {}, innerHTML: '' };
@@ -39,14 +39,14 @@ function completeFirstStep(path) {
 
 let piece = resetPathTest();
 let path = startPath(piece);
-assert(appendMovementPathStep([5, 7]) && appendMovementPathStep([6, 8]),
+assert(appendMovementPathStep([5, 7]) && appendMovementPathStep([5, 8]),
     'Consecutive adjacent moves must extend tracing');
 assert(path.steps.map(step => step.round).join() === '1,2,3',
     'Non-Pawns must get consecutive round orders');
 refreshMovementPaths(1);
 assert(gameState.plans[0].length === 1 && samePathSquare(gameState.plans[0][0].to, [5, 6]),
     'Only the current step may be queued');
-assert(samePathSquare(gameState.selectedSquare, [6, 8]), 'Trace selection must follow the future endpoint');
+assert(samePathSquare(gameState.selectedSquare, [5, 8]), 'Trace selection must follow the future endpoint');
 completeFirstStep(path);
 refreshMovementPaths(1);
 assert(path.steps.length === 2 && gameState.plans[0][0].from[1] === 6 &&
@@ -95,7 +95,7 @@ finalizeMovementPaths(1);
 assert(path.steps.length === 1 && gameState.plans[0].length === 1,
     'Commitment must trim just the invalid suffix');
 
-piece = resetPathTest();
+piece = resetPathTest(['n']);
 path = startPath(piece);
 appendMovementPathStep([5, 7]);
 putPieceAt(5, 6, { id: 'blocker', player: 2, type: 'n',

@@ -43,6 +43,7 @@ function getBotObservation(player) {
         player,
         round: gameState.round,
         boardSize: gameState.boardSize,
+        mapSeed: gameState.mapSeed,
         board,
         visibility: copy(visibility),
         biomes: copy(gameState.biomes),

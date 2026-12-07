@@ -460,6 +460,8 @@
         const roundTagEl = document.getElementById('round-tag');
         const hintTextEl = document.getElementById('hint-text');
         let battleTargetSquare = null;
+        let tooltipAnchor = null;
+        let siegeAnchor = null;
         let customMapPreview = null;
         btnToggleCombatLog.addEventListener('click', () => {
             const isExpanded = btnToggleCombatLog.getAttribute('aria-expanded') === 'true';
@@ -474,15 +476,16 @@
         function updateBattleConnector() {
             if (!battleTargetSquare || clashOverlay.classList.contains('hidden')) return;
 
-            const boardRect = boardEl.parentElement.getBoundingClientRect();
-            const [targetRow, targetColumn] = battleTargetSquare;
-            const targetX = ((targetColumn + 0.5) / gameState.boardSize) * 100;
-            const targetY = ((targetRow + 0.5) / gameState.boardSize) * 100;
+            const boardRect = boardEl.getBoundingClientRect();
+            const connectorRect = battleConnector.getBoundingClientRect();
+            const target = getTerritoryCenter(battleTargetSquare);
+            const targetX = ((boardRect.left + boardRect.width * target.x / gameState.boardSize - connectorRect.left) / connectorRect.width) * 100;
+            const targetY = ((boardRect.top + boardRect.height * target.y / gameState.boardSize - connectorRect.top) / connectorRect.height) * 100;
             const windowRect = battleWindow.getBoundingClientRect();
-            const windowLeft = ((windowRect.left - boardRect.left) / boardRect.width) * 100;
-            const windowRight = ((windowRect.right - boardRect.left) / boardRect.width) * 100;
-            const windowTop = ((windowRect.top - boardRect.top) / boardRect.height) * 100;
-            const windowBottom = ((windowRect.bottom - boardRect.top) / boardRect.height) * 100;
+            const windowLeft = ((windowRect.left - connectorRect.left) / connectorRect.width) * 100;
+            const windowRight = ((windowRect.right - connectorRect.left) / connectorRect.width) * 100;
+            const windowTop = ((windowRect.top - connectorRect.top) / connectorRect.height) * 100;
+            const windowBottom = ((windowRect.bottom - connectorRect.top) / connectorRect.height) * 100;
             const lineX = Math.max(windowLeft, Math.min(targetX, windowRight));
             const lineY = Math.max(windowTop, Math.min(targetY, windowBottom));
 
@@ -493,6 +496,15 @@
             battleConnectorTarget.setAttribute('cx', targetX);
             battleConnectorTarget.setAttribute('cy', targetY);
         }
+        boardEl.addEventListener('board-navigation', () => {
+            updateBattleConnector();
+            if (tooltipAnchor && !pieceTooltip.classList.contains('hidden')) {
+                positionBoardPopup(pieceTooltip, boardEl.children[tooltipAnchor[0] * gameState.boardSize + tooltipAnchor[1]]);
+            }
+            if (siegeAnchor && !siegePopup.classList.contains('hidden')) {
+                positionBoardPopup(siegePopup, boardEl.children[siegeAnchor[0] * gameState.boardSize + siegeAnchor[1]], true);
+            }
+        });
 
         // Cancellations resolve in the movement phase, after sally groups have captured the
         // besiegers, so a simultaneous Sally Out still fights the cancelling catapult.
@@ -648,10 +660,11 @@
                 const squareSize = 100 / gameState.boardSize;
                 token.style.width = `${squareSize}%`;
                 token.style.height = `${squareSize}%`;
-                token.style.left = `${move.from[1] * squareSize}%`;
-                token.style.top = `${move.from[0] * squareSize}%`;
-                token.style.setProperty('--move-x', `${(move.to[1] - move.from[1]) * 100}%`);
-                token.style.setProperty('--move-y', `${(move.to[0] - move.from[0]) * 100}%`);
+                const from = getTerritoryCenter(move.from), to = getTerritoryCenter(move.to);
+                token.style.left = `${from.x * squareSize - squareSize / 2}%`;
+                token.style.top = `${from.y * squareSize - squareSize / 2}%`;
+                token.style.setProperty('--move-x', `${(to.x - from.x) * 100}%`);
+                token.style.setProperty('--move-y', `${(to.y - from.y) * 100}%`);
                 token.style.transitionDelay = `${Math.min(tokens.length * 35, 140)}ms`;
                 token.style.boxShadow = `0 0 14px ${colors[kind]}`;
                 token.innerHTML = PIECE_SVGS[sourcePiece.type];
@@ -745,7 +758,7 @@
 
             battleLogEl.innerHTML = `
                 <div class="log-item" style="color: var(--text-muted); text-align: center;">
-                    Match Initialized! ${gameState.boardSize}x${gameState.boardSize} grid. Map seed: ${gameState.mapSeed}.
+                    Match Initialized! ${gameState.boardSize ** 2} Voronoi territories in 16 provinces. Map seed: ${gameState.mapSeed}.
                     Secretly plan multi-piece moves.
                 </div>
             `;
@@ -786,7 +799,7 @@
                 'mp-resource-capitals').checked;
             btnConfirmCustomSetup.innerText = 'Use Placement';
             document.getElementById('custom-map-seed').value =
-                document.getElementById('mp-map-seed').value.trim();
+                document.getElementById('mp-map-seed').value.trim() || createRandomMapSeed();
             customSetupStatusEl.innerText = 'Sandbox: place any pieces, paint terrain, and add resources with custom probabilities.';
             renderCustomSetupPlayers();
             invalidateCustomMapPreview();
@@ -1204,7 +1217,7 @@
                     recruitOptions.classList.toggle('hidden');
                     if (!recruitOptions.classList.contains('hidden')) {
                         recruitOptions.classList.toggle('opens-above',
-                            pieceTooltip.offsetTop + pieceTooltip.offsetHeight + recruitOptions.offsetHeight > boardEl.clientHeight);
+                            pieceTooltip.offsetTop + pieceTooltip.offsetHeight + recruitOptions.offsetHeight > pieceTooltip.parentElement.clientHeight);
                     }
                 });
             });
@@ -1212,10 +1225,9 @@
 
         function positionPieceTooltip(r, c, square) {
             const anchor = boardEl.children[r * gameState.boardSize + c] || square;
+            tooltipAnchor = [r, c];
             pieceTooltip.classList.remove('hidden');
-            pieceTooltip.style.left = `${Math.max(8, Math.min(anchor.offsetLeft + anchor.offsetWidth, boardEl.clientWidth - pieceTooltip.offsetWidth - 8))}px`;
-            const above = anchor.offsetTop - pieceTooltip.offsetHeight - 4;
-            pieceTooltip.style.top = `${above >= 8 ? above : Math.min(anchor.offsetTop + anchor.offsetHeight + 4, boardEl.clientHeight - pieceTooltip.offsetHeight - 8)}px`;
+            positionBoardPopup(pieceTooltip, anchor);
         }
 
         function showInspectedPieceTooltip(piece, r, c) {
@@ -1373,10 +1385,9 @@
                 handleSquareAction(r, c);
             };
             const anchor = boardEl.children[r * gameState.boardSize + c];
+            siegeAnchor = [r, c];
             siegePopup.classList.remove('hidden');
-            siegePopup.style.left = `${Math.max(8, Math.min(anchor.offsetLeft, boardEl.clientWidth - siegePopup.offsetWidth - 8))}px`;
-            const above = anchor.offsetTop - siegePopup.offsetHeight - 4;
-            siegePopup.style.top = `${above >= 8 ? above : anchor.offsetTop + anchor.offsetHeight + 4}px`;
+            positionBoardPopup(siegePopup, anchor, true);
         }
 
         function handleSquarePopup(r, c) {

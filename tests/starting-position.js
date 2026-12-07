@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 function element() {
     const classes = new Set();
     return {
-        children: [], handlers: {}, style: {}, attributes: {}, disabled: false,
+        children: [], handlers: {}, style: { setProperty(name, value) { this[name] = value; } }, attributes: {}, disabled: false,
         set innerHTML(value) { this.children = []; },
         classList: {
             add(...values) { values.forEach(value => classes.add(value)); },
@@ -51,7 +51,7 @@ const context = vm.createContext({
         onNewGameRequested() {}
     }
 });
-['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'board-utils',
+['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'map-geometry', 'board-utils',
     'capital-rules', 'board-setup', 'province-food', 'starting-position']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 context.gameState = vm.runInContext('new GameState()', context);
@@ -80,8 +80,8 @@ assert.equal(api.pickBotStartingProvince(0, () => 0), 3,
     'When no adjacent province is free, bots choose among the nearest provinces');
 api.state.startingProvinces = [0, null, null, null];
 api.state.startingProvinceExtras = [[], [], [], []];
-assert.equal(api.pickBotStartingProvince(0, () => 0.999), 5,
-    'Diagonal provinces count as adjacent and ties are random');
+assert.equal(api.pickBotStartingProvince(0, () => 0.999), 4,
+    'Only provinces sharing territory edges are adjacent and ties are random');
 api.state.reset();
 const castleProvince = (board, player) => {
     for (let r = 0; r < board.length; r++) {

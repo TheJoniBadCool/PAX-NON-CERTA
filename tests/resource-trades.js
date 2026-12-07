@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 const context = vm.createContext({ console });
-['constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'board-utils',
+['constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'map-geometry', 'board-utils',
     'resource-purchases'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();

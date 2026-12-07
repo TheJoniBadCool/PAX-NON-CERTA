@@ -2,21 +2,7 @@ function createRandomMapSeed() {
     return String(Math.floor(Math.random() * 4294967296));
 }
 
-function createSeededRandom(seed) {
-    let state = 2166136261;
-    for (const character of String(seed)) {
-        state = Math.imul(state ^ character.charCodeAt(0), 16777619);
-    }
-    return () => {
-        state += 0x6D2B79F5;
-        let value = state;
-        value = Math.imul(value ^ (value >>> 15), value | 1);
-        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-function generateBiomes(board, random = Math.random) {
+function generateBiomes(board, random = Math.random, map = getTerritoryMap(board.length)) {
     const size = board.length;
     const biomes = Array.from({ length: size }, () => Array(size).fill('plains'));
     const squares = [];
@@ -28,17 +14,7 @@ function generateBiomes(board, random = Math.random) {
             protectedGates.add(`${r + dr},${c + dc}`);
         }
     }));
-    const adjacent = (r, c) => {
-        const neighbors = [];
-        for (let dr = -1; dr <= 1; dr++) {
-            for (let dc = -1; dc <= 1; dc++) {
-                if ((dr || dc) && r + dr >= 0 && r + dr < size && c + dc >= 0 && c + dc < size) {
-                    neighbors.push([r + dr, c + dc]);
-                }
-            }
-        }
-        return neighbors;
-    };
+    const adjacent = (r, c) => getTerritoryNeighbors(r, c, map);
     const connected = () => {
         const open = squares.filter(([r, c]) =>
             biomes[r][c] !== 'mountain' && !isTowerPiece(board[r][c]));
@@ -359,6 +335,7 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     }
     resourceCapitals = resourceMode === '16' || resourceCapitals;
     const random = createSeededRandom(seed);
+    const map = getTerritoryMap(boardSize, seed);
     const board = customBoard
         ? cloneSetupBoard(customBoard)
         : Array(boardSize).fill(null).map(() => Array(boardSize).fill(null));
@@ -400,9 +377,9 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
     board.forEach((row, r) => row.forEach((piece, c) => {
         if (!isTowerPiece(piece)) return;
         const province = getProvinceIndex(r, c, boardSize);
-        const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]]
-            .filter(([dr, dc]) => r + dr >= 0 && r + dr < boardSize &&
-                c + dc >= 0 && c + dc < boardSize &&
+        const directions = getTerritoryNeighbors(r, c, map)
+            .map(([row, column]) => [row - r, column - c])
+            .filter(([dr, dc]) =>
                 getProvinceIndex(r + dr, c + dc, boardSize) === province &&
                 (!customMap || customMap.biomes[r + dr][c + dc] !== 'mountain'));
         const gate = directions.length ? directions[Math.floor(random() * directions.length)] : null;
@@ -412,7 +389,7 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
                 else delete tower.gate;
             });
     }));
-    const biomes = customMap ? cloneSetupBoard(customMap.biomes) : generateBiomes(board, random);
+    const biomes = customMap ? cloneSetupBoard(customMap.biomes) : generateBiomes(board, random, map);
     const provinceResources = customMap ? cloneSetupBoard(customMap.provinceResources)
         : positionProvinceResources(
             generateProvinceResources(board, resourceMode, random, resourceBalance, resourceCapitals),
@@ -427,7 +404,8 @@ function createStartingBoard(activePlayers, boardSize, seed, customBoard = null,
             board[resource.row][resource.column] = piece;
         });
     }
-    return { board, biomes, resourceMode, resourceBalance, resourceCapitals, provinceResources };
+    return { board, biomes, resourceMode, resourceBalance, resourceCapitals, provinceResources,
+        mapSeed: String(seed) };
 }
 
 function getInvalidCastleGateMessage(board) {
@@ -476,7 +454,8 @@ function initBoard(customBoard = null, boardSize = gameState.boardSize, seed = n
 
 function renderMapPreview(container, starting, boardSize) {
     container.innerHTML = '';
-    container.style.gridTemplateColumns = `repeat(${boardSize}, 1fr)`;
+    const map = getTerritoryMap(boardSize, starting.mapSeed);
+    prepareTerritoryBoard(container, map);
     const provinceOwners = getProvinceOwners(starting.board);
     for (let r = 0; r < boardSize; r++) {
         for (let c = 0; c < boardSize; c++) {
@@ -485,6 +464,7 @@ function renderMapPreview(container, starting, boardSize) {
             square.className = `square ${isLight ? 'sq-light' : 'sq-dark'} biome-${starting.biomes[r][c]} map-preview-square`;
             const provinceOwner = provinceOwners[getProvinceIndex(r, c, boardSize)];
             if (provinceOwner) square.classList.add(`zone-p${provinceOwner}`);
+            positionTerritorySquare(square, r, c, map);
             const piece = starting.board[r][c];
             if (isTowerPiece(piece)) {
                 const marker = document.createElement('span');

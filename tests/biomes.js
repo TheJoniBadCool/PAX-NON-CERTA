@@ -12,11 +12,12 @@ const context = vm.createContext({
     console, Math: randomMath, randomLevel: () => 0, logAction() {}, renderRetreatTable() {},
     isTowerGateMove: () => true
 });
-['constants', 'models', 'game-state', 'setup-utils', 'board-utils', 'resource-purchases', 'movement-rules',
+['constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils', 'resource-purchases', 'movement-rules',
     'planning-rules', 'battle-rules', 'retreat-rules', 'board-setup'].forEach(name =>
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
 const api = vm.runInContext(`const gameState = new GameState();
     ({ state: gameState, initBoard, generateBiomes, createStartingBoard, getTowerGate, isTowerPiece, getBiome,
+       getTerritoryMap, getTerritoryNeighbors,
        getProvinceIndex, getInvalidCastleGateMessage,
        getVisiblePiece, getFogVisibility, getValidMovesForPiece, getPlanArrowKind, createUnit,
        getDefenderTerrainBonus, snapshotHillOccupants, updateHillHeld,
@@ -39,7 +40,7 @@ assert.equal(JSON.stringify({
     board: state.board, biomes: state.biomes, resourceMode: state.resourceMode,
     resourceBalance: state.resourceBalance,
     resourceCapitals: state.resourceCapitals,
-    provinceResources: state.provinceResources
+    provinceResources: state.provinceResources, mapSeed: state.mapSeed
 }),
     JSON.stringify(seededMapA), 'Starting the game uses the exact preview for its seed');
 
@@ -68,9 +69,8 @@ for (const size of [12, 16]) {
             const patch = [[r, c]];
             patchSeen.add(key);
             for (let i = 0; i < patch.length; i++) {
-                for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-                    if (!dr && !dc) continue;
-                    const rr = patch[i][0] + dr, cc = patch[i][1] + dc, neighbor = `${rr},${cc}`;
+                for (const [rr, cc] of api.getTerritoryNeighbors(...patch[i])) {
+                    const neighbor = `${rr},${cc}`;
                     if (rr >= 0 && rr < size && cc >= 0 && cc < size &&
                         state.biomes[rr][cc] === biome && !patchSeen.has(neighbor)) {
                         patchSeen.add(neighbor);
@@ -93,8 +93,8 @@ for (const size of [12, 16]) {
         seen.add(first.join(','));
         for (let i = 0; i < queue.length; i++) {
             const [r, c] = queue[i];
-            for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-                const nr = r + dr, nc = c + dc, key = `${nr},${nc}`;
+            for (const [nr, nc] of api.getTerritoryNeighbors(r, c)) {
+                const key = `${nr},${nc}`;
                 if (nr >= 0 && nr < size && nc >= 0 && nc < size &&
                     state.biomes[nr][nc] !== 'mountain' &&
                     !api.isTowerPiece(state.board[nr][nc]) && !seen.has(key)) {
@@ -192,9 +192,10 @@ for (const size of [12, 16]) {
         biomes: Array.from({ length: size }, () => Array(size).fill('plains')),
         provinceResources: Array.from({ length: 16 }, () => [])
     };
-    const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
     for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
         board[r][c] = piece(1, `custom-${r}-${c}`, 'r');
+        const directions = api.getTerritoryNeighbors(r, c, api.getTerritoryMap(size, 'custom-gate'))
+            .map(([row, column]) => [row - r, column - c]);
         const valid = directions.filter(([dr, dc]) =>
             r + dr >= 0 && r + dr < size && c + dc >= 0 && c + dc < size &&
             api.getProvinceIndex(r + dr, c + dc, size) === api.getProvinceIndex(r, c, size));

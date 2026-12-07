@@ -106,7 +106,7 @@ for (let id = 1; id <= 16; id++) {
     }
     assert(css.includes(`.piece-p${id} circle { fill: var(--p${id}-${variable})`),
         'Board, battle, retreat, and prisoner SVGs must use dynamic colors');
-    assert(css.includes(`.zone-p${id} { background-color: color-mix(in srgb, var(--p${id}-color)`),
+    assert(css.includes(`.zone-p${id} { --territory-owner-color: var(--p${id}-color); background-color: color-mix(in srgb, var(--p${id}-color)`),
         'Province colors must follow assignments');
 }
 print('Player color tests passed');

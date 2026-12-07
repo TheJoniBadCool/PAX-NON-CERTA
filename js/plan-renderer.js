@@ -23,16 +23,18 @@ function renderPlanArrows() {
         .map(move => {
             const kind = getPlanArrowKind(move, allMoves);
             const color = colors[kind];
-            return `<line x1="${move.from[1] + 0.5}" y1="${move.from[0] + 0.5}" x2="${move.to[1] + 0.5}" y2="${move.to[0] + 0.5}" stroke="${color}" stroke-width="0.12" stroke-linecap="round" marker-end="url(#arrow-${kind})" opacity="0.95"></line>`;
+            const from = getTerritoryCenter(move.from), to = getTerritoryCenter(move.to);
+            return `<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${color}" stroke-width="0.12" stroke-linecap="round" marker-end="url(#arrow-${kind})" opacity="0.95"></line>`;
         })
         .join('');
     const routes = paths.map(path => path.steps.map((step, index) => {
         const kind = path.invalidFrom >= 0 && index >= path.invalidFrom ? 'yellow' : 'green';
+        const from = getTerritoryCenter(step.from), to = getTerritoryCenter(step.to);
         const arrow = samePathSquare(step.from, step.to) ? '' :
-            `<line x1="${step.from[1] + 0.5}" y1="${step.from[0] + 0.5}" x2="${step.to[1] + 0.5}" y2="${step.to[0] + 0.5}" stroke="${colors[kind]}" stroke-width="0.1" stroke-linecap="round" marker-end="url(#arrow-${kind})" opacity="0.85"><title>Round ${step.round}</title></line>`;
+            `<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${colors[kind]}" stroke-width="0.1" stroke-linecap="round" marker-end="url(#arrow-${kind})" opacity="0.85"><title>Round ${step.round}</title></line>`;
         const previousRound = index ? path.steps[index - 1].round : gameState.round - 1;
         const rests = step.round > previousRound + 1
-            ? `<text x="${step.from[1] + 0.62}" y="${step.from[0] + 0.3}" fill="${colors[kind]}" font-size="0.23" font-weight="bold" stroke="#111827" stroke-width="0.025" paint-order="stroke">zzz<title>Rest: round ${previousRound + 1}</title></text>` : '';
+            ? `<text x="${from.x + 0.12}" y="${from.y - 0.2}" fill="${colors[kind]}" font-size="0.23" font-weight="bold" stroke="#111827" stroke-width="0.025" paint-order="stroke">zzz<title>Rest: round ${previousRound + 1}</title></text>` : '';
         return arrow + rests;
     }).join('')).join('');
     planArrowsEl.innerHTML = `<defs>${defs}</defs>${lines}${routes}`;

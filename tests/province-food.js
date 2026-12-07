@@ -9,7 +9,7 @@ const context = vm.createContext({
     isPubliclyVisiblePiece() { return true; }, coordsToNotation() { return 'test'; }
 });
 [
-    'constants', 'models', 'game-state', 'setup-utils', 'board-utils',
+    'constants', 'models', 'game-state', 'setup-utils', 'map-geometry', 'board-utils',
     'resource-purchases', 'capital-rules', 'retreat-rules', 'prisoner-rules',
     'siege-rules', 'province-food'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));

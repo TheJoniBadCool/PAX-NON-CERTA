@@ -317,8 +317,7 @@ function issueMissionBatches(startRound, random = Math.random, playerIndex = nul
                 ...(() => {
                     const targets = own.flatMap(target => gameState.board.flatMap((row, r) =>
                         row.flatMap((_, c) => {
-                            const distance = Math.max(Math.abs(r - target.square[0]),
-                                Math.abs(c - target.square[1]));
+                            const distance = getTerritoryDistance([r, c], target.square);
                             return distance > 0 && distance <= 2 && isPassableSquare(r, c)
                                 ? [{ target, square: [r, c] }] : [];
                         })));

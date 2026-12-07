@@ -28,16 +28,10 @@ function processRetreatsAtRoundStart() {
         const ready = pending.filter(entry => entry.reentryRound <= gameState.round);
         gameState.retreating[playerIndex] = pending.filter(entry => entry.reentryRound > gameState.round);
         ready.forEach(entry => {
-            const [br, bc] = entry.battleSquare;
-            const nearby = [];
-            for (let r = Math.max(0, br - 3); r <= Math.min(gameState.boardSize - 1, br + 3); r++) {
-                for (let c = Math.max(0, bc - 3); c <= Math.min(gameState.boardSize - 1, bc + 3); c++) {
-                    const distance = Math.max(Math.abs(r - br), Math.abs(c - bc));
-                    if (distance >= 1 && distance <= 3 && !gameState.board[r][c] && isPassableSquare(r, c)) {
-                        nearby.push([r, c]);
-                    }
-                }
-            }
+            const nearby = getTerritoriesInRange(entry.battleSquare, 3)
+                .filter(({ square: [r, c], distance }) => distance > 0 &&
+                    !gameState.board[r][c] && isPassableSquare(r, c))
+                .map(entry => entry.square);
             const safe = nearby.filter(([r, c]) => !hasEnemyAdjacent(r, c, entry.player));
             const choices = safe.length ? safe : nearby;
             if (!choices.length) {

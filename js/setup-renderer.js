@@ -18,6 +18,9 @@
             customSetupBoardEl.innerHTML = '';
             customSetupBoardEl.style.setProperty('--board-size', gameState.boardSize);
             const starting = customMapPreview?.starting;
+            const map = getTerritoryMap(gameState.boardSize,
+                starting?.mapSeed ?? document.getElementById('custom-map-seed').value.trim());
+            prepareTerritoryBoard(customSetupBoardEl, map);
             const provinceOwners = starting ? getProvinceOwners(starting.board) : null;
             for (let r = 0; r < gameState.boardSize; r++) {
                 for (let c = 0; c < gameState.boardSize; c++) {
@@ -30,6 +33,7 @@
                         const owner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize)];
                         if (owner) square.classList.add(`zone-p${owner}`);
                     }
+                    positionTerritorySquare(square, r, c, map);
                     const piece = gameState.customSetupBoard[r][c];
                     if (piece) {
                         square.classList.add(piece.player === REBEL_PLAYER_ID

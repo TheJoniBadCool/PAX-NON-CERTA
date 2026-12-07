@@ -80,12 +80,7 @@ function renderBoard() {
     }
     if (closeBoardResourcePopup) closeBoardResourcePopup();
     boardEl.innerHTML = '';
-    boardEl.style.gridTemplateColumns = `repeat(${gameState.boardSize}, minmax(0, 1fr))`;
-    boardEl.style.gridTemplateRows = `repeat(${gameState.boardSize}, minmax(0, 1fr))`;
-    const provinceBoundaries = new Set();
-    for (let boundary = 1; boundary < 4; boundary++) {
-        provinceBoundaries.add(Math.floor(boundary * gameState.boardSize / 4));
-    }
+    prepareTerritoryBoard(boardEl);
     const provinceOwners = getProvinceOwners(gameState.board);
     const visibility = getFogVisibility();
     const currentPlans = gameState.plans[gameState.turnIndex];
@@ -100,16 +95,13 @@ function renderBoard() {
             const biome = getBiome(r, c);
 
             let sqClass = `square ${isLight ? 'sq-light' : 'sq-dark'} biome-${biome}`;
-            if (provinceBoundaries.has(r)) sqClass += ' province-border-top';
-            if (provinceBoundaries.has(r + 1)) sqClass += ' province-border-bottom';
-            if (provinceBoundaries.has(c)) sqClass += ' province-border-left';
-            if (provinceBoundaries.has(c + 1)) sqClass += ' province-border-right';
             if (!visibility[r][c]) sqClass += ' sq-fog';
 
             const provinceOwner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize)];
             if (provinceOwner) sqClass += ` zone-p${provinceOwner}`;
 
             square.className = sqClass;
+            positionTerritorySquare(square, r, c);
             square.title = `${biome[0].toUpperCase()}${biome.slice(1)} · ${coordsToNotation(r, c)}`;
             if (!visibility[r][c]) square.title += ' · Fog of war';
             renderProvinceResource(square, r, c, gameState.provinceResources, gameState.boardSize, gameState.biomes, true);
@@ -178,12 +170,17 @@ function renderBoard() {
                     pieceContainer.style.left = `${pieceIndex * (visiblePieces.length > 2 ? 12 : 24)}%`;
                     pieceContainer.style.bottom = `${(visiblePieces.length - 1 - pieceIndex) * 5}%`;
                     pieceContainer.style.zIndex = String(pieceIndex + 1);
+                    const map = getTerritoryMap();
+                    const cell = map.cells[r * map.size + c];
+                    const spread = Math.min(30, (cell.unitSize / map.pieceSize - 1) * 100);
+                    pieceContainer.style.setProperty('--army-offset',
+                        `${(pieceIndex / (visiblePieces.length - 1) - 0.5) * spread}%`);
                     square.appendChild(pieceContainer);
                 }
                 const contents = getPieceContents(piece);
                 const displayedUnit = contents.find(unit => unit.type === piece.type && !isPrisoner(unit)) ||
                     contents.find(unit => unit.type === piece.type) || contents[0];
-                pieceWrapper.className = getUnitDisplayClass(displayedUnit, piece.player);
+                pieceWrapper.className = `${getUnitDisplayClass(displayedUnit, piece.player)} territory-army`;
                 const routedUnits = contents.filter(unit => getRoutedStacks(unit) > 0);
                 const canViewContents = piece.player === gameState.turnIndex + 1 ||
                     gameState.phase === 'GAME_OVER' ||
@@ -277,12 +274,20 @@ function renderBoard() {
                     }
                     const gate = getTowerGate(piece);
                     if (gate) {
-                        const direction = gate[0] === -1 ? 'north' : gate[0] === 1 ? 'south' :
-                            gate[1] === -1 ? 'west' : 'east';
+                        const from = getTerritoryCenter([r, c]);
+                        const to = getTerritoryCenter([r + gate[0], c + gate[1]]);
+                        const cell = getTerritoryMap().cells[r * gameState.boardSize + c];
+                        const dx = to.x - from.x, dy = to.y - from.y;
+                        const length = Math.hypot(dx, dy);
+                        const offset = Math.min(0.3, cell.clearance * 0.6);
                         const arrow = document.createElement('span');
-                        arrow.className = `tower-gate tower-gate-${direction}`;
-                        arrow.innerText = { north: '▲', south: '▼', west: '◀', east: '▶' }[direction];
-                        arrow.title = `Tower gate: ${direction} (${coordsToNotation(r + gate[0], c + gate[1])})`;
+                        arrow.className = 'tower-gate territory-gate';
+                        arrow.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2L14 8 3 14Z" fill="currentColor" stroke="#263322" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+                        arrow.setAttribute('role', 'img');
+                        arrow.style.left = `${(from.x - cell.left + dx / length * offset) / cell.width * 100}%`;
+                        arrow.style.top = `${(from.y - cell.top + dy / length * offset) / cell.height * 100}%`;
+                        arrow.style.transform = `translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+                        arrow.title = `Tower gate: ${coordsToNotation(r + gate[0], c + gate[1])}`;
                         arrow.setAttribute('aria-label', arrow.title);
                         square.appendChild(arrow);
                     }

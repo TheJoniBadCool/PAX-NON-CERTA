@@ -50,5 +50,5 @@ assert.match(html, /id="btn-show-header"[^>]*aria-controls="site-header" aria-ex
 assert.match(html, /<script src="js\/header-toggle\.js"><\/script>/);
 const css = fs.readFileSync('styles.css', 'utf8');
 assert.match(css, /\.hidden\s*\{\s*display:\s*none\s*!important;/);
-assert.match(css, /\.show-header\s*\{[^}]*position:\s*fixed;/);
+assert.match(css, /\.btn\.show-header\s*\{[^}]*position:\s*fixed;[^}]*right:\s*min\(14rem, 35vw\);[^}]*padding:\s*0\.1rem 0\.35rem;[^}]*font-size:\s*0\.6rem;/);
 console.log('Header toggle checks passed.');

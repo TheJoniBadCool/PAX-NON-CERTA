@@ -9,7 +9,8 @@ function element() {
     return {
         innerText: '', style: { setProperty(name, value) { this[name] = value; } },
         children: [], disabled: false, handlers, queries: {},
-        offsetWidth: 24, offsetHeight: 24, offsetTop: 0, offsetLeft: 0, clientWidth: 640, clientHeight: 640,
+        offsetWidth: 24, offsetHeight: 24, offsetTop: 0, offsetLeft: 0, clientWidth: 640, clientHeight: 640, clientLeft: 0, clientTop: 0,
+        getBoundingClientRect() { return { left: 0, right: 24, top: 0, bottom: 24 }; },
         set innerHTML(value) { html = value; this.children = []; },
         get innerHTML() { return html; },
         classList: {
@@ -49,10 +50,13 @@ const context = vm.createContext({
         isPendingCommit() { return false; }
     }
 });
-['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'board-utils', 'capital-rules', 'movement-rules',
+['constants', 'models', 'game-state', 'planning-timer', 'setup-utils', 'map-geometry', 'board-utils', 'capital-rules', 'movement-rules',
     'planning-rules', 'battle-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'siege-rules',
 'resource-purchases', 'province-food', 'mercenaries', 'allied-resolution', 'path-planning', 'game']
     .forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
+elements.get('board').parentElement = element();
+elements.get('board').parentElement.parentElement = element();
+elements.get('piece-tooltip').parentElement = elements.get('board').parentElement.parentElement;
 const api = vm.runInContext(`({
     state: gameState, createUnit, getBattleCandidateData, casualtyChance,
     resolveCandidateCasualties, getValidMovesForPiece, canMoveWholePiece, canMoveHeldUnit,
@@ -601,8 +605,9 @@ async function run() {
     assert.equal(animationLayer.children.length, 1, 'Scouted enemy movement remains animated');
     assert.equal(animationLayer.children[0].style.width, '6.25%',
         'Movement tokens scale to the current board dimensions');
-    assert.equal(animationLayer.children[0].style['--move-x'], '100%',
-        'Movement tokens travel exactly one square');
+    const centers = vm.runInContext('[getTerritoryCenter([8, 8]), getTerritoryCenter([8, 9])]', context);
+    assert.equal(animationLayer.children[0].style['--move-x'], `${(centers[1].x - centers[0].x) * 100}%`,
+        'Movement tokens travel between territory sites');
     state.biomes = Array.from({ length: 16 }, () => Array(16).fill('plains'));
     state.biomes[8][9] = 'forest';
     await api.animatePlannedMovements([fogMove]);
@@ -622,8 +627,9 @@ async function run() {
     assert.equal(animationLayer.children.length, 2, 'Visible moves animate together');
     assert.equal(animationLayer.children[0].style.width, '12.5%',
         'Movement token size adapts to smaller boards');
-    assert.equal(animationLayer.children[0].style.left, '50%',
-        'Movement token origin adapts to smaller boards');
+    const smallCenter = vm.runInContext('getTerritoryCenter([4, 4])', context);
+    assert.equal(animationLayer.children[0].style.left, `${smallCenter.x * 12.5 - 6.25}%`,
+        'Movement token origin follows its site on smaller boards');
     assert(animationLayer.children.every(token =>
         token.classList.contains('movement-token-moving')), 'All movement tokens start in the same animation frame');
 

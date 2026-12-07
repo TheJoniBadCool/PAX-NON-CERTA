@@ -8,7 +8,8 @@ function element() {
     return {
         handlers: {}, children: [], style: {}, innerText: '', innerHTML: '', value: '',
         offsetLeft: 0, offsetTop: 0, offsetWidth: 100, offsetHeight: 40,
-        clientWidth: 600, clientHeight: 600,
+        clientWidth: 600, clientHeight: 600, clientLeft: 0, clientTop: 0,
+        getBoundingClientRect() { return { left: 0, right: 100, top: 0, bottom: 40 }; },
         classList: {
             add(value) { classes.add(value); },
             remove(value) { classes.delete(value); },
@@ -26,6 +27,8 @@ function getElement(id) {
     return elements.get(id);
 }
 getElement('board').parentElement = element();
+getElement('board').parentElement.parentElement = element();
+getElement('piece-tooltip').parentElement = getElement('board').parentElement.parentElement;
 const context = vm.createContext({
     console, document: { getElementById: getElement, querySelectorAll: () => [] },
     window: { addEventListener(name, handler) { (windowHandlers[name] ||= []).push(handler); } },
@@ -41,7 +44,7 @@ const context = vm.createContext({
 });
 [
     'constants', 'models', 'game-state', 'planning-timer', 'diplomacy-rules', 'setup-utils',
-    'board-utils', 'capital-rules', 'battle-rules', 'siege-rules', 'movement-rules',
+    'map-geometry', 'board-utils', 'capital-rules', 'battle-rules', 'siege-rules', 'movement-rules',
     'planning-rules', 'retreat-rules', 'prisoner-rules', 'objective-rules', 'mission-rules',
     'board-setup', 'starting-position', 'setup-actions', 'resource-purchases', 'mercenaries', 'status-ui',
     'province-food', 'allied-resolution', 'path-planning', 'plan-renderer', 'game'
@@ -176,7 +179,7 @@ async function run() {
     assert.equal(state.movementPaths[0].length, 1, 'A normal move starts a route');
     assert.equal(state.selectedSquare.join(), '5,6', 'Next actions originate from the future square');
     click(5, 7);
-    click(6, 8);
+    click(5, 8);
     assert.equal(state.movementPaths[0][0].steps.length, 3, 'Board clicks extend the same route');
     assert.equal(state.plans[0].length, 1, 'Future clicks must not queue multiple actions this round');
     await api.resolveAllMoves();
@@ -184,7 +187,7 @@ async function run() {
     assert.equal(state.plans[0][0].from.join(), '5,6');
     assert.equal(state.plans[0][0].to.join(), '5,7', 'The next round queues its action automatically');
     await api.resolveAllMoves();
-    assert.equal(state.plans[0][0].to.join(), '6,8');
+    assert.equal(state.plans[0][0].to.join(), '5,8');
     await api.resolveAllMoves();
     assert.equal(state.movementPaths[0].length, 0, 'Completed routes must disappear');
 

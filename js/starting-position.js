@@ -19,8 +19,7 @@ function pickBotStartingProvince(index, random = Math.random) {
             getProvinceResources(gameState.provinceResources, province).some(site => site.type === 'food'));
         if (food.length) available = food;
     } else {
-        const distance = (a, b) => Math.max(
-            Math.abs(Math.floor(a / 4) - Math.floor(b / 4)), Math.abs(a % 4 - b % 4));
+        const distance = (a, b) => getProvinceDistance(a, b);
         const nearest = province => Math.min(...choices.map(choice => distance(province, choice)));
         const minimum = Math.min(...available.map(nearest));
         available = available.filter(province => nearest(province) === minimum);

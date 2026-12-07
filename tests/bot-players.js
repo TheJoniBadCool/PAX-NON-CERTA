@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const context = vm.createContext({});
-for (const name of ['constants', 'models', 'battle-rules', 'bot-players']) {
+for (const name of ['constants', 'models', 'map-geometry', 'battle-rules', 'bot-players']) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context);
 }
 vm.runInContext('const gameState = { round: 1 };', context);
@@ -842,10 +842,10 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'traveller-unit' },
             square: [5, 8], points: 1 },
         { kind: 'hold-nearby', status: 'active', targetUnit: { id: 'traveller-unit' },
-            square: [8, 5], points: 5 }
+            square: [5, 2], points: 5 }
     ];
     const order = bots.plan(state).find(entry => entry.pieceId === 'traveller');
-    assert(order && order.to[0] > 5 && order.to[1] <= 5,
+    assert(order && order.to[1] < 5,
         'A higher-value mission wins between equally distant conflicting goals');
     state.round = 5;
     state.missions.expiresRound = 10;
@@ -854,11 +854,11 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     state.missions.missions[1].points = 2;
     state.missions.missions[1].required = 4;
     const urgent = bots.plan(state).find(entry => entry.pieceId === 'traveller');
-    assert(urgent && urgent.to[0] > 5 && urgent.to[1] <= 5,
+    assert(urgent && urgent.to[1] < 5,
         'An urgent streak mission wins between otherwise equivalent goals');
     state.round = 6;
     const achievable = bots.plan(state).find(entry => entry.pieceId === 'traveller');
-    assert(achievable && achievable.to[1] > 5 && achievable.to[0] <= 5,
+    assert(achievable && achievable.to[1] > 5,
         'An achievable goal takes priority when the other streak cannot finish before expiry');
 }
 {

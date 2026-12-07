@@ -37,7 +37,7 @@ elements.set('temporary-objectives-list', element());
 elements.set('resource-purchases-p1', element());
 elements.set('battle-lucky-cards', element());
 [
-    'constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'board-utils', 'capital-rules',
+    'constants', 'models', 'game-state', 'diplomacy-rules', 'setup-utils', 'map-geometry', 'board-utils', 'capital-rules',
     'resource-purchases', 'movement-rules', 'planning-rules', 'path-planning', 'retreat-rules', 'prisoner-rules', 'siege-rules',
     'battle-rules', 'objective-rules', 'mission-rules', 'status-ui', 'battle-ui', 'province-food'
 ].forEach(name => vm.runInContext(fs.readFileSync(`js/${name}.js`, 'utf8'), context));
@@ -363,15 +363,17 @@ assert(state.luckyCards[0].some(card => card.id === 'watchtower-test'),
     'An invalid Watchtower location does not consume the card');
 const watchtowerRound = state.round;
 assert.equal(api.useLuckyCard(1, 'watchtower-test', watchtowerSquare.join(':')), null);
-for (let r = Math.max(0, watchtowerSquare[0] - 2);
-    r <= Math.min(state.boardSize - 1, watchtowerSquare[0] + 2); r++) {
-    for (let c = Math.max(0, watchtowerSquare[1] - 2);
-        c <= Math.min(state.boardSize - 1, watchtowerSquare[1] + 2); c++) {
-        assert(api.getFogVisibility(1)[r][c], 'Watchtower reveals its 5x5 square-radius area');
-    }
+context.watchtowerSquare = watchtowerSquare;
+const watchtowerRange = vm.runInContext('getTerritoriesInRange(watchtowerSquare, 2)', context);
+for (const { square: [r, c] } of watchtowerRange) {
+    assert(api.getFogVisibility(1)[r][c], 'Watchtower reveals territories within two graph steps');
 }
-assert(!api.getFogVisibility(1)[watchtowerSquare[0] + 3][watchtowerSquare[1]],
-    'Squares beyond the 2-square radius remain fogged');
+const watchtowerVisibility = api.getFogVisibility(1);
+for (let r = 0; r < state.boardSize; r++) for (let c = 0; c < state.boardSize; c++) {
+    assert.equal(watchtowerVisibility[r][c], ownerVisibilityBefore[r][c] ||
+        watchtowerRange.some(({ square }) => square[0] === r && square[1] === c),
+    'Watchtower does not reveal territories beyond its graph radius');
+}
 assert(!api.getFogVisibility(2)[watchtowerSquare[0]][watchtowerSquare[1]],
     'Watchtower vision is private to its owner');
 assert(api.getFogVisibility(3)[watchtowerSquare[0]][watchtowerSquare[1]],

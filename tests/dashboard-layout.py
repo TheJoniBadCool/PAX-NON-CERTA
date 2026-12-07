@@ -58,6 +58,11 @@ by_id("btn-menu-multiplayer")
 top = by_class("board-top-controls")
 board = by_class("board-wrapper")
 cards = by_class("player-cards")
+room_code = by_id("game-room-code")
+assert room_code["parent"] is by_class("board-container")
+assert by_id("game-room-code-value")["parent"] is room_code
+assert "hidden" in room_code["attrs"]["class"].split()
+assert parser.nodes.index(room_code) > parser.nodes.index(cards)
 assert [node for node in parser.nodes if node["parent"] is dashboard] == [
     top, board, by_id("purchase-requirements"), cards
 ]
