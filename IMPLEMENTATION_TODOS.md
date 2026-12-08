@@ -25,11 +25,13 @@ gameplay rules. If a case is not defined, stop and ask for clarification.
       transfer, and battle candidate rendering.
 - [x] Combat leagues and weights:
       standard league counts Pawn/Tower/Horse units for stack size, applies the
-      existing 20% size advantage, then adds 20% per King and 10% per Queen
+      proportional size bonus (1 - smaller/larger - 0.40 +
+      ((larger - smaller - 1) * 0.05)), then adds 20% per King and 10% per Queen
       or Bishop to the total winner bonus, alongside XP/armour, terrain, Tower
       defence, and negative Routed penalties. Winner odds start at equal shares
-      plus own bonus minus the average opposing bonus, bounded at 1%–99% and
-      redistributed to total 100%. Prisoner-only sides have 0% and an unopposed
+      plus own bonus minus the average opposing bonus, normally bounded at
+      1%–99%; a sole counted side against zero-count opponents wins with 100%.
+      Multi-side shares otherwise redistribute to total 100%. Prisoner-only sides have 0% and an unopposed
       fighting side has 100%. Casualty odds retain 10%/5% royal strength bonuses
       and a 1.35 curve. Elite league is used when all candidates
       contain only King/Queen/Bishop units, counts all units, applies the same

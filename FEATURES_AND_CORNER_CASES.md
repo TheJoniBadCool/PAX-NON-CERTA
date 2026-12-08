@@ -841,13 +841,18 @@ chess rules.
   Prisoners do not fight or contribute to league/bonus calculations.
 - The winner is selected randomly using the displayed win probabilities.
 - Fighting sides start with equal shares (50/50 for two sides). Add each side's
-  total bonus and subtract the average opposing total. Bonuses are additive:
-  size advantage, royal units, XP/armour (+5% per level summed across combat
+  total bonus and subtract the average opposing total. A larger counted army's
+  size bonus is `1 - (smallerArmy / biggerArmy) - 0.40 +
+  ((biggerArmy - smallerArmy - 1) * 0.05)` (clamped at zero); if all
+  opponents have zero counted units, the counted army gets +100% and guaranteed
+  victory, including multi-side battles. Bonuses are additive: size advantage, royal units, XP/armour (+5% per level summed across combat
   units), terrain, and garrisoned stationary Tower defence (+20%, upgraded
   +120%/+220%), minus the average Routed penalty. Two-side odds are capped at
-  1%–99%; equal forces with King/Queen/Bishop bonuses of +40% have 90% vs 10%.
+  1%–99% except for the guaranteed zero-count-opponent case; equal forces with
+  King/Queen/Bishop bonuses of +40% have 90% vs 10%.
   For three or more sides, shift uncapped shares equally until all shares total
-  100%, keeping each fighting side at least 1% and at most 99%.
+  100%, keeping each fighting side at least 1% and at most 99% except for the
+  guaranteed zero-count-opponent case.
   Prisoner-only sides have 0%, and an unopposed fighting side has 100%.
   Casualty calculations remain independent and unchanged.
 - If any candidate contains a Pawn, Tower, or Horse, the battle uses the
@@ -861,7 +866,7 @@ chess rules.
 - If every candidate contains only Kings, Queens, and Bishops, the battle uses
   the elite league:
   - All units count toward stack size, including Kings.
-  - The 20% stack-size advantage adds to the total battle bonus;
+  - The proportional stack-size advantage adds to the total battle bonus;
     casualty odds retain a 1.35 curve.
   - No King, Queen, or Bishop win bonuses apply.
 - A King, Queen, or Bishop does not count toward standard-league stack size.

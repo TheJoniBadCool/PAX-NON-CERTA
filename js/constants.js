@@ -136,7 +136,6 @@ function getPlayerZone(playerIndex, boardSize = gameState.boardSize) {
 }
 
 const CASUALTY_WEIGHTS = { k: 0.5, q: 0.1, b: 0.15, n: 0.2, p: 0.25, r: 0 };
-const STACK_ADVANTAGE_RATE = 0.20;
 const BATTLE_CASUALTY_ODDS_CURVE = 1.35;
 const WINNER_CASUALTY_FACTOR = 0.5;
 const LONE_ROYAL_CASUALTY_WEIGHTS = { q: 0.60, k: 0.75 };

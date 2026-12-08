@@ -62,7 +62,8 @@ function editCustomSquare(row, column) {
     if (tool === 'biome') {
         starting.biomes[row][column] = document.getElementById('custom-biome').value;
     } else {
-        const province = getProvinceIndex(row, column, gameState.boardSize);
+        const province = getProvinceIndex(row, column, gameState.boardSize,
+            getTerritoryMap(gameState.boardSize, starting.mapSeed));
         const resources = starting.provinceResources[province];
         if (tool === 'erase-resource') {
             starting.provinceResources[province] = resources.filter(resource =>
@@ -108,6 +109,8 @@ function deleteSavedSetup(index) {
 }
 
 function saveCustomSetup() {
+    ensureCustomMap();
+    refreshCustomMapPreview();
     const setup = {
         name: '',
         activePlayers: [...gameState.activePlayers],

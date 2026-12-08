@@ -1,4 +1,5 @@
 const territoryMapCache = new Map();
+class ProvinceGenerationError extends Error {}
 
 function createSeededRandom(seed) {
     let state = 2166136261;
@@ -14,7 +15,91 @@ function createSeededRandom(seed) {
     };
 }
 
-function createTerritoryMap(size, seed) {
+function getProvinceSizeRange(size, variety = 'same') {
+    const limits = { same: [36, 36], small: [32, 40], medium: [26, 44], large: [20, 50] };
+    if (!limits[variety]) throw new Error(`Unsupported province size variety: ${variety}`);
+    const scale = size * size / 576;
+    return limits[variety].map((limit, index) =>
+        index ? Math.floor(limit * scale) : Math.ceil(limit * scale));
+}
+
+function createProvinceCells(size, seed, cells, distribution, variety) {
+    const legacy = cells.map(({ id }) =>
+        (Math.ceil((Math.floor(id / size) + 1) * 4 / size) - 1) * 4 +
+        Math.ceil((id % size + 1) * 4 / size) - 1);
+    if (distribution === 'legacy') return legacy;
+    if (distribution !== 'realistic') throw new Error(`Unsupported province distribution: ${distribution}`);
+    const random = createSeededRandom(`${seed}:provinces-v1:${variety}`);
+    const [minimum, maximum] = getProvinceSizeRange(size, variety);
+    const total = size * size;
+    if (minimum * 16 > total || maximum * 16 < total) {
+        throw new ProvinceGenerationError('This board cannot have whole-cell provinces within the selected size limits.');
+    }
+    const targets = Array(16).fill(minimum);
+    for (let remaining = total - minimum * 16; remaining > 0; remaining--) {
+        const available = targets.flatMap((count, id) => count < maximum ? [id] : []);
+        targets[available[Math.floor(random() * available.length)]]++;
+    }
+    // Spread the sampled sizes without changing the exact total or bounds.
+    if (variety !== 'same') {
+        for (let i = 0; i < total * 2; i++) {
+            const a = Math.floor(random() * 16), b = Math.floor(random() * 16);
+            if (a !== b && targets[a] > minimum && targets[b] < maximum) {
+                targets[a]--;
+                targets[b]++;
+            }
+        }
+    }
+    const connected = ids => {
+        const allowed = new Set(ids), seen = new Set([ids[0]]), queue = [ids[0]];
+        for (let i = 0; i < queue.length; i++) {
+            for (const next of cells[queue[i]].neighbors) {
+                if (allowed.has(next) && !seen.has(next)) {
+                    seen.add(next);
+                    queue.push(next);
+                }
+            }
+        }
+        return seen.size === ids.length;
+    };
+    const cornerIds = [0, size - 1, total - 1, total - size];
+    const partition = (ids, provinces) => {
+        if (provinces.length === 1) {
+            return cornerIds.filter(id => ids.includes(id)).length > 1 ? null : [[provinces[0], ids]];
+        }
+        const half = provinces.length / 2;
+        const first = provinces.slice(0, half), second = provinces.slice(half);
+        const count = first.reduce((sum, province) => sum + targets[province], 0);
+        for (let attempt = 0; attempt < 32; attempt++) {
+            const angle = attempt < 24 ? random() * Math.PI : (attempt % 2) * Math.PI / 2;
+            const dx = Math.cos(angle), dy = Math.sin(angle);
+            const ordered = [...ids].sort((a, b) =>
+                cells[a].center.x * dx + cells[a].center.y * dy -
+                cells[b].center.x * dx - cells[b].center.y * dy || a - b);
+            const left = ordered.slice(0, count), right = ordered.slice(count);
+            if (!connected(left) || !connected(right)) continue;
+            const one = partition(left, first);
+            if (!one) continue;
+            const two = partition(right, second);
+            if (two) return [...one, ...two];
+        }
+        return null;
+    };
+    const regions = partition(cells.map(cell => cell.id), targets.map((_, id) => id));
+    if (!regions) throw new ProvinceGenerationError('Unable to generate connected provinces. Try another map seed.');
+    // Keep corner-position province IDs attached to the actual map corners.
+    const cornerProvinces = [0, 3, 15, 12];
+    for (let i = 0; i < cornerIds.length; i++) {
+        const region = regions.find(([, ids]) => ids.includes(cornerIds[i]));
+        const other = regions.find(([province]) => province === cornerProvinces[i]);
+        [region[0], other[0]] = [other[0], region[0]];
+    }
+    const result = Array(total);
+    regions.forEach(([province, ids]) => ids.forEach(id => { result[id] = province; }));
+    return result;
+}
+
+function createTerritoryMap(size, seed, distribution = 'legacy', variety = 'same') {
     if (!Number.isInteger(size) || size < 4 || size > 32) {
         throw new Error(`Unsupported territory map size: ${size}`);
     }
@@ -91,10 +176,8 @@ function createTerritoryMap(size, seed) {
             borders.push({ from: a, to: b, cells: [cell.id, neighbor] });
         });
     });
-    const provinceOf = id => {
-        const r = Math.floor(id / size), c = id % size;
-        return (Math.ceil((r + 1) * 4 / size) - 1) * 4 + Math.ceil((c + 1) * 4 / size) - 1;
-    };
+    const provinceCells = createProvinceCells(size, seed, cells, distribution, variety);
+    const provinceOf = id => provinceCells[id];
     const provinceNeighbors = Array.from({ length: 16 }, () => new Set());
     delaunayEdges.forEach(([a, b]) => {
         const first = provinceOf(a), second = provinceOf(b);
@@ -104,15 +187,17 @@ function createTerritoryMap(size, seed) {
         }
     });
     const pieceSize = Math.min(...cells.map(cell => cell.unitSize));
-    return { size, seed: String(seed), cells, pieceSize, delaunayEdges, borders,
+    return { size, seed: String(seed), distribution, variety, provinceCells,
+        cells, pieceSize, delaunayEdges, borders,
         provinceNeighbors: provinceNeighbors.map(neighbors => [...neighbors].sort((a, b) => a - b)) };
 }
 
-function getTerritoryMap(size = gameState.boardSize, seed = gameState.mapSeed) {
-    const key = `${size}:${seed}`;
+function getTerritoryMap(size = gameState.boardSize, seed = gameState.mapSeed,
+    distribution = gameState.provinceDistribution || 'legacy', variety = gameState.provinceSizeVariety || 'same') {
+    const key = JSON.stringify([size, String(seed), distribution, distribution === 'legacy' ? 'same' : variety]);
     if (!territoryMapCache.has(key)) {
         if (territoryMapCache.size >= 8) territoryMapCache.delete(territoryMapCache.keys().next().value);
-        territoryMapCache.set(key, createTerritoryMap(size, seed));
+        territoryMapCache.set(key, createTerritoryMap(size, seed, distribution, variety));
     }
     return territoryMapCache.get(key);
 }
@@ -179,8 +264,7 @@ function getProvinceDistance(from, to, map = getTerritoryMap()) {
 function prepareTerritoryBoard(container, map = getTerritoryMap()) {
     container.classList.add('territory-board');
     const lines = map.borders.map(border => {
-        const province = id => (Math.ceil((Math.floor(id / map.size) + 1) * 4 / map.size) - 1) * 4 +
-            Math.ceil((id % map.size + 1) * 4 / map.size) - 1;
+        const province = id => map.provinceCells[id];
         const boundary = border.cells[1] < 0 ||
             province(border.cells[0]) !== province(border.cells[1]);
         return `<path d="M${border.from.join(',')}L${border.to.join(',')}" stroke="${boundary ? '#161e16' : '#38432c'}" stroke-width="${boundary ? 0.055 : 0.018}"/>`;

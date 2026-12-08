@@ -117,9 +117,10 @@ const view = fixture();
     assert(bots.useBattleCard(state, close, 'inspiring-speech'),
         'Inspiring Speech is useful in a close battle');
     const overwhelming = { candidates: [candidate(1, 8), candidate(2, 1, 0.25)] };
-    assert(!bots.useBattleCard(state, overwhelming), 'A ward is saved when it barely changes the odds');
+    assert(!bots.useBattleCard(state, overwhelming),
+        'A ward is saved when odds are already capped despite proportional size advantage');
     assert(!bots.useBattleCard(state, overwhelming, 'inspiring-speech'),
-        'Bots save Inspiring Speech when their side already has overwhelming odds');
+        'Inspiring Speech is saved when odds are already capped despite proportional size advantage');
     const protectedBattle = { candidates: [candidate(1, 2), candidate(2, 4, 0.25)] };
     protectedBattle.candidates[0].contents[0].type = 'k';
     assert(bots.useBattleCard(state, protectedBattle), 'A ward can protect a royal in an unfavorable battle');
@@ -348,7 +349,7 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
     const state = fixture();
     state.board[1][1] = [];
     state.board[1][4] = [{ id: 'ready', player: 1, type: 'p',
-        contents: [{ id: 'ready-pawn', type: 'p' }] }];
+        contents: [{ id: 'ready-pawn', type: 'p' }, { id: 'ready-pawn-2', type: 'p' }] }];
     state.board[2][4] = [{ id: 'joining', player: 1, type: 'p',
         contents: [{ id: 'joining-pawn', type: 'p' }, { id: 'joining-pawn-2', type: 'p' },
             { id: 'joining-pawn-3', type: 'p' }] }];
@@ -505,8 +506,11 @@ assert(bots.plan(view).some(order => order.pieceId === 'mobile' && order.siegeCa
         'Bots avoid an equal-sized but better-equipped visible defender');
     state.board[5][5][0].contents.push({ id: 'escort', type: 'p' });
     assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
-        'A +20% size bonus does not overcome the defender\'s +30% equipment bonus');
+        'A +10% size bonus does not overcome the defender\'s +30% equipment bonus');
     state.board[5][5][0].contents.push({ id: 'second-escort', type: 'p' });
+    assert(!bots.plan(state).some(order => order.pieceId === 'attacker'),
+        'A +32% size bonus is insufficient to pass the bot attack threshold');
+    state.board[5][5][0].contents.push({ id: 'third-escort', type: 'p' });
     assert(bots.plan(state).some(order => order.pieceId === 'attacker' && order.to[1] === 6),
         'Bots engage when the actual battle calculation favors their larger army');
 }

@@ -54,6 +54,15 @@ assert(battleCandidatesEl.innerHTML.includes('Chance to win 90.0%') &&
     battleCandidatesEl.innerHTML.includes('Chance to win 10.0%') &&
     battleCandidatesEl.innerHTML.includes('Total battle bonus 40%'),
     'The panel must display 90/10 odds and the combined bonus');
+const pawnAgainstElites = candidate(1, 'p', 1);
+const eliteArmy = candidate(2, 'b', 1);
+eliteArmy.contents.push(createUnit(2, 'k', 'elite-king'), createUnit(2, 'q', 'elite-queen'));
+const guaranteedOdds = renderBattleCandidates({ candidates: [pawnAgainstElites, eliteArmy] });
+assert(guaranteedOdds[0].probability === 1 && guaranteedOdds[1].probability === 0 &&
+    battleCandidatesEl.innerHTML.includes('Chance to win 100.0%'),
+    'A counted army must get guaranteed odds against opponents with zero counted units');
+assert(battleCandidatesEl.innerHTML.includes('Size advantage: +100%'),
+    'The size badge must show the full bonus against zero counted units');
 
 const named = candidate(1, 'q', 1);
 renderBattleCandidates({ candidates: [named, candidate(2, 'p', 1)] });

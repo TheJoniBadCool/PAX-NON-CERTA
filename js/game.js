@@ -782,6 +782,10 @@
             PlanningTimer.stop();
             gameState.planningTimeSeconds = planningTime;
             gameState.activePlayers = selectedPlayers;
+            gameState.provinceDistribution = setupMap ? setupMap.provinceDistribution || 'legacy'
+                : document.getElementById('mp-province-distribution').value;
+            gameState.provinceSizeVariety = setupMap ? setupMap.provinceSizeVariety || 'same'
+                : document.getElementById('mp-province-size-variety').value;
             if (setupBoard) gameState.boardSize = setupBoard.length;
             gameState.customSetupBoard = setupBoard || createEmptySetupBoard();
             gameState.nextUnitSequence = Array(PLAYERS.length).fill(1);
@@ -799,7 +803,7 @@
                 'mp-resource-capitals').checked;
             btnConfirmCustomSetup.innerText = 'Use Placement';
             document.getElementById('custom-map-seed').value =
-                document.getElementById('mp-map-seed').value.trim() || createRandomMapSeed();
+                setupMap?.mapSeed || document.getElementById('mp-map-seed').value.trim() || createRandomMapSeed();
             customSetupStatusEl.innerText = 'Sandbox: place any pieces, paint terrain, and add resources with custom probabilities.';
             renderCustomSetupPlayers();
             invalidateCustomMapPreview();
@@ -827,6 +831,8 @@
             return JSON.stringify({
                 players: gameState.activePlayers,
                 boardSize: gameState.boardSize,
+                provinceDistribution: gameState.provinceDistribution,
+                provinceSizeVariety: gameState.provinceSizeVariety,
                 progression: gameState.progressionMode,
                 resources: gameState.resourceMode,
                 resourceBalance: gameState.resourceBalance,
@@ -865,7 +871,8 @@
             starting.provinceResources = starting.provinceResources.map((entry, province) =>
                 getProvinceResources(starting.provinceResources, province).map(resource => {
                     const [row, column] = getResourcePosition(resource, province,
-                        gameState.boardSize, starting.biomes);
+                        gameState.boardSize, starting.biomes,
+                        getTerritoryMap(gameState.boardSize, seed));
                     return { ...resource, row, column };
                 }));
             customMapPreview = { seed, starting };
@@ -874,6 +881,17 @@
         function refreshCustomMapPreview() {
             if (customMapPreview) {
                 const seed = document.getElementById('custom-map-seed').value.trim();
+                if (seed !== customMapPreview.seed && gameState.provinceDistribution === 'realistic') {
+                    const map = getTerritoryMap(gameState.boardSize, seed);
+                    const resources = Array.from({ length: 16 }, () => []);
+                    customMapPreview.starting.provinceResources.forEach((_, province) => {
+                        for (const resource of getProvinceResources(customMapPreview.starting.provinceResources, province)) {
+                            resources[getProvinceIndex(resource.row, resource.column,
+                                gameState.boardSize, map)].push(resource);
+                        }
+                    });
+                    customMapPreview.starting.provinceResources = resources;
+                }
                 customMapPreview.starting = createStartingBoard(gameState.activePlayers,
                     gameState.boardSize, seed, gameState.customSetupBoard,
                     gameState.progressionMode, gameState.resourceMode, gameState.resourceBalance,
@@ -901,7 +919,7 @@
                 starting = createStartingBoard(
                     gameState.activePlayers, gameState.boardSize, seed, gameState.customSetupBoard);
             } catch (error) {
-                if (!(error instanceof ResourceBalanceError)) throw error;
+                if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
                 document.getElementById('custom-map-preview-status').innerText = error.message;
                 updateCustomMapPreviewControls();
                 return;

@@ -35,7 +35,12 @@ function getBattleCandidateData(group) {
                     : other.combatContents.filter(unit => ['p', 'r', 'n'].includes(getUnitType(unit))).length;
                 return Math.max(max, otherStackSize);
             }, 0);
-        const sizeBonusSteps = Math.max(0, stackSize - strongestOpponent);
+        const sizeBonus = stackSize > strongestOpponent
+            ? strongestOpponent === 0
+                ? 1
+                : Math.max(0, 1 - (strongestOpponent / stackSize) - 0.4 +
+                    ((stackSize - strongestOpponent - 1) * 0.05))
+            : 0;
         const bonuses = eliteLeague
             ? { win: 0, casualty: 0 }
             : contents.reduce((total, unit) => {
@@ -66,11 +71,11 @@ function getBattleCandidateData(group) {
         const terrainBonus = entry.candidate.terrainBonus || 0;
         const moralBonus = Number(entry.candidate.moralBonus) || 0;
         const casualtyRawWeight = (
-            strengthSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + bonuses.casualty) +
+            strengthSize * (1 + sizeBonus + bonuses.casualty) +
             experienceBonus + armourBonus
         ) * (1 - routedPenalty) * (1 + terrainBonus);
         const rawWeight = (
-            strengthSize * (1 + (STACK_ADVANTAGE_RATE * sizeBonusSteps) + bonuses.win) +
+            strengthSize * (1 + sizeBonus + bonuses.win) +
             experienceBonus + armourBonus
         ) * (1 - routedPenalty) * (1 + terrainBonus);
         return {
@@ -84,17 +89,20 @@ function getBattleCandidateData(group) {
             towerDefender,
             towerDefenderBonus,
             moralBonus,
-            totalBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps + bonuses.win +
+            totalBonus: sizeBonus + bonuses.win +
                 experienceBonus + armourBonus + terrainBonus + moralBonus +
                 (towerDefenderBonus - 1) - routedPenalty,
             rawWeight,
             casualtyWeight: Math.pow(casualtyRawWeight, BATTLE_CASUALTY_ODDS_CURVE) * towerDefenderBonus,
             weight: rawWeight * towerDefenderBonus,
-            sizeBonus: STACK_ADVANTAGE_RATE * sizeBonusSteps
+            sizeBonus
         };
     });
     const combatants = data.filter(entry => entry.combatContents.length > 0);
-    const probabilities = getBattleWinProbabilities(combatants.map(entry => entry.totalBonus));
+    const onlyCountedSide = combatants.filter(entry => entry.stackSize > 0);
+    const probabilities = onlyCountedSide.length === 1 && combatants.length > 1
+        ? combatants.map(entry => entry === onlyCountedSide[0] ? 1 : 0)
+        : getBattleWinProbabilities(combatants.map(entry => entry.totalBonus));
     const totalCasualtyWeight = data.reduce((sum, entry) => sum + entry.casualtyWeight, 0);
     return data.map(entry => ({
         ...entry,

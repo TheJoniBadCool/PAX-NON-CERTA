@@ -961,7 +961,7 @@ assert(api.getBattleLuckyCardOptions(hillBattle).some(option =>
     option.player === 4 && option.cardType === 'inspiring-speech'));
 assert.equal(api.useBattleLuckyCard(4, 'allied-inspiring', 'hill-battle'), null);
 assert.equal(hillDefender.moralBonus, 0.1, 'An allied participant buffs their shared battle side');
-assert.ok(Math.abs(api.getBattleCandidateData(hillBattle)[1].totalBonus - 0.3) < 1e-10);
+assert.ok(Math.abs(api.getBattleCandidateData(hillBattle)[1].totalBonus - 0.2) < 1e-10);
 state.pendingBattle.started = true;
 state.luckyCards[0].push({ id: 'late-highground', type: 'highground-ward' });
 assert.match(api.useBattleLuckyCard(1, 'late-highground', 'hill-battle'), /no longer waiting/);

@@ -63,6 +63,8 @@ const Multiplayer = (() => {
         return JSON.stringify({
             count: m.count,
             boardSize: m.boardSize,
+            provinceDistribution: $('mp-province-distribution').value,
+            provinceSizeVariety: $('mp-province-size-variety').value,
             progression: document.querySelector('input[name="mp-progression"]:checked').value,
             resources: $('mp-resource-mode').value,
             resourceBalance: $('mp-resource-balance').value,
@@ -105,9 +107,10 @@ const Multiplayer = (() => {
                 activePlayers, m.boardSize, seed, custom ? m.setupBoard : null, progression,
                 $('mp-resource-mode').value, $('mp-resource-balance').value,
                 $('mp-resource-capitals').checked, custom ? m.setupMap : null, $('mp-setup-mode').value,
-                $('mp-starting-army').value, Number($('mp-starting-province-count').value));
+                $('mp-starting-army').value, Number($('mp-starting-province-count').value),
+                $('mp-province-distribution').value, $('mp-province-size-variety').value);
         } catch (error) {
-            if (!(error instanceof ResourceBalanceError)) throw error;
+            if (!(error instanceof ResourceBalanceError || error instanceof ProvinceGenerationError)) throw error;
             invalidateLobbyMapPreview(error.message);
             return;
         }
@@ -295,6 +298,8 @@ const Multiplayer = (() => {
         if (!isHost() || m.started) return;
         m.editingSetup = true;
         gameState.boardSize = m.boardSize;
+        gameState.provinceDistribution = $('mp-province-distribution').value;
+        gameState.provinceSizeVariety = $('mp-province-size-variety').value;
         gameState.progressionMode = document.querySelector('input[name="mp-progression"]:checked').value;
         mpModal.classList.add('hidden');
         showCustomSetup(PLAYERS.map((_, i) => i < m.count),
@@ -321,6 +326,9 @@ const Multiplayer = (() => {
             $('mp-map-seed').value = m.mapSeed;
         }
         m.boardSize = setup.board.length;
+        $('mp-province-distribution').value = gameState.provinceDistribution;
+        $('mp-province-size-variety').value = gameState.provinceSizeVariety;
+        updateProvinceSizeOption();
         m.mapPreviewSignature = null;
         $('mp-map-preview').innerHTML = '';
         $('mp-map-preview-status').innerText = 'Placement changed. Generate a new map preview before starting.';
@@ -779,6 +787,8 @@ const Multiplayer = (() => {
         });
         gameState.progressionMode = document.querySelector('input[name="mp-progression"]:checked').value;
         gameState.fogSight = $('mp-fog-sight').value;
+        gameState.provinceDistribution = $('mp-province-distribution').value;
+        gameState.provinceSizeVariety = $('mp-province-size-variety').value;
         gameState.resourceMode = $('mp-resource-mode').value;
         gameState.resourceBalance = $('mp-resource-balance').value;
         gameState.resourceProductionInterval = Number($('mp-resource-production-interval').value || 1);
@@ -1281,8 +1291,7 @@ const Multiplayer = (() => {
                 const choice = view.board.flatMap((row, r) => row.map((square, c) => ({
                     r, c, unseen: !view.visibility[r][c],
                     enemyTerritory: opponents.some(other =>
-                        other.id === view.provinceOwners[Math.floor(r * 4 / view.boardSize) * 4 +
-                            Math.floor(c * 4 / view.boardSize)])
+                        other.id === view.provinceOwners[view.provinceCells[r * view.boardSize + c]])
                 }))).filter(square => square.unseen)
                     .sort((a, b) => Number(b.enemyTerritory) - Number(a.enemyTerritory))[0];
                 use = Boolean(choice);
@@ -1327,8 +1336,7 @@ const Multiplayer = (() => {
                     view.visibility[r][c] && view.biomes[r][c] !== 'forest' &&
                     view.biomes[r][c] !== 'mountain' && !square.length
                         ? [[r, c]] : [])).find(([r, c]) => {
-                    const province = Math.floor(r * 4 / view.boardSize) * 4 +
-                        Math.floor(c * 4 / view.boardSize);
+                    const province = view.provinceCells[r * view.boardSize + c];
                     return opponents.some(other => other.id === view.provinceOwners[province]);
                 });
                 target = choice && `${choice[0]}:${choice[1]}`;
@@ -1572,6 +1580,8 @@ const Multiplayer = (() => {
                 boardSize: gameState.boardSize,
                 fogSight: gameState.fogSight,
                 mapSeed: gameState.mapSeed,
+                provinceDistribution: gameState.provinceDistribution,
+                provinceSizeVariety: gameState.provinceSizeVariety,
                 resourceMode: gameState.resourceMode,
                 resourceBalance: gameState.resourceBalance,
                 resourceCapitals: gameState.resourceCapitals,
@@ -1911,6 +1921,8 @@ const Multiplayer = (() => {
             boardSize: game.boardSize,
             fogSight: game.fogSight ?? 'medium',
             mapSeed: game.mapSeed || '',
+            provinceDistribution: game.provinceDistribution || 'legacy',
+            provinceSizeVariety: game.provinceSizeVariety || 'same',
             resourceMode: game.resourceMode,
             resourceBalance: game.resourceBalance,
             resourceCapitals: game.resourceCapitals,
@@ -2558,7 +2570,27 @@ const Multiplayer = (() => {
             toast('Board size changed. Please configure custom placement again.');
         }
         m.boardSize = boardSize;
+        updateProvinceSizeOption();
         invalidateLobbyMapPreview();
+    });
+    function updateProvinceSizeOption() {
+        const legacy = $('mp-province-distribution').value === 'legacy';
+        $('mp-province-size-variety').disabled = legacy;
+        const [minimum, maximum] = getProvinceSizeRange(m.boardSize, $('mp-province-size-variety').value);
+        $('mp-province-size-range').innerText = legacy
+            ? 'Legacy keeps its existing equal-sized grid.'
+            : `${minimum === maximum ? minimum : `${minimum}-${maximum}`} cells per province (16 provinces).`;
+    }
+    ['mp-province-distribution', 'mp-province-size-variety'].forEach(id => {
+        $(id).addEventListener('change', () => {
+            if (m.setupBoard) {
+                m.setupBoard = null;
+                m.setupMap = null;
+                toast('Province settings changed. Please configure custom placement again.');
+            }
+            updateProvinceSizeOption();
+            invalidateLobbyMapPreview();
+        });
     });
     $('mp-resource-mode').addEventListener('change', () => invalidateLobbyMapPreview());
     $('mp-resource-balance').addEventListener('change', () => invalidateLobbyMapPreview());

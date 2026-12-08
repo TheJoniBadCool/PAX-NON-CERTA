@@ -104,6 +104,7 @@ class PaxRelay {
 }
 
 const state = {
+    provinceDistribution: 'legacy', provinceSizeVariety: 'same',
     board: [], eliminated: [false, false, true, true], plans: [[], [], [], []],
     movementPaths: [[], [], [], []],
     retreating: [[], [], [], []],
@@ -303,6 +304,7 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
     ${readSource('js/map-geometry.js')}
     ${readSource('js/board-utils.js')}
     return { towersAreSpaced, getProvinceResources, getProvinceIndex, isTowerPiece,
+        getProvinceSizeRange, ProvinceGenerationError, getLegacyProvinceIndex,
         cloneBoardWithoutResourceStores, stripResourceStore, stripResourceStoresFromPlan, getBiome,
         getTerritoryNeighbors, getTerritoryMap, getProvinceDistance,
         getTerritoryDistance, getTerritoriesInRange };
@@ -345,6 +347,8 @@ Object.assign(ctx, new Function('ctx', `with (ctx) {
 }`)(ctx));
 
 async function run() {
+    document.getElementById('mp-province-distribution').value = 'legacy';
+    document.getElementById('mp-province-size-variety').value = 'same';
     const privateReceived = [];
     const interceptedMessages = [];
     ctx.PrivateChat = {
@@ -402,6 +406,21 @@ async function run() {
     const provinceSelect = document.getElementById('mp-starting-province-count');
     setupMode.value = 'agreement';
     setupMode.handlers.change();
+    const distribution = document.getElementById('mp-province-distribution');
+    const variety = document.getElementById('mp-province-size-variety');
+    distribution.value = 'realistic';
+    distribution.handlers.change();
+    assert(!variety.disabled &&
+        document.getElementById('mp-province-size-range').innerText.includes('9 cells'),
+        'Realistic enables variety and displays the scaled default board size');
+    variety.value = 'large';
+    variety.handlers.change();
+    assert(document.getElementById('mp-province-size-range').innerText.includes('5-12'),
+        'Large variety scales limits to 144 cells');
+    distribution.value = 'legacy';
+    distribution.handlers.change();
+    assert(variety.disabled, 'Legacy disables size variety');
+    variety.value = 'same';
     countSelect.handlers.change({ target: { value: '16' } });
     assert(countSelect.value === '16', 'A lobby can select all sixteen players');
     let lobbyRows = document.getElementById('mp-roster').children.slice(-16);
@@ -639,6 +658,8 @@ async function run() {
     ];
     guest.emit('data', { type: 'join', name: 'Guest' });
     const sync = guest.sent.filter(message => message.type === 'sync' && message.game).pop();
+    assert(sync.game.provinceDistribution === 'legacy' && sync.game.provinceSizeVariety === 'same',
+        'Game snapshots retain province generation settings for guests and reconnects');
     assert(state.victoryPoints === 31 && state.defeatPoints === -13 &&
         sync.game.victoryPoints === 31 && sync.game.defeatPoints === -13,
         'Host thresholds are applied and included in guest snapshots');

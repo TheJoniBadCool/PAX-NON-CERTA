@@ -91,11 +91,17 @@ function isValidSavedSetup(setup) {
     });
 }
 
-function isValidCustomMap(map, size) {
+function isValidCustomMap(map, size, territoryMap = null) {
     if (!map || !Array.isArray(map.biomes) || map.biomes.length !== size ||
         map.biomes.some(row => !Array.isArray(row) || row.length !== size ||
             row.some(biome => !['plains', 'forest', 'hill', 'mountain'].includes(biome))) ||
-        !Array.isArray(map.provinceResources) || map.provinceResources.length !== 16) return false;
+        !Array.isArray(map.provinceResources) || map.provinceResources.length !== 16 ||
+        !['legacy', 'realistic'].includes(map.provinceDistribution || 'legacy') ||
+        !['same', 'small', 'medium', 'large'].includes(map.provinceSizeVariety || 'same')) return false;
+    if (!territoryMap && map.provinceDistribution === 'realistic') {
+        territoryMap = getTerritoryMap(size, map.mapSeed,
+            map.provinceDistribution, map.provinceSizeVariety || 'same');
+    }
     return map.provinceResources.every((entry, province) =>
         (entry === null || typeof entry === 'object') &&
         getProvinceResources(map.provinceResources, province).every(resource =>
@@ -106,7 +112,9 @@ function isValidCustomMap(map, size) {
                 (Number.isInteger(resource.row) && Number.isInteger(resource.column) &&
                     resource.row >= 0 && resource.row < size &&
                     resource.column >= 0 && resource.column < size &&
-                    getProvinceIndex(resource.row, resource.column, size) === province))));
+                    (territoryMap
+                        ? getProvinceIndex(resource.row, resource.column, size, territoryMap)
+                        : getLegacyProvinceIndex(resource.row, resource.column, size)) === province))));
 }
 
 function cloneSetupBoard(board) {

@@ -1,7 +1,9 @@
 // Bot strategy operates on the same board and private information visible to its player.
 const BotPlayers = (() => {
+    const territoryMap = view => getTerritoryMap(view.boardSize, view.mapSeed,
+        view.provinceDistribution || 'legacy', view.provinceSizeVariety || 'same');
     const distance = (view, a, b) =>
-        getTerritoryDistance(a, b, getTerritoryMap(view.boardSize, view.mapSeed));
+        getTerritoryDistance(a, b, territoryMap(view));
     const unitMatches = (piece, id) => piece.contents.some(unit => unit.id === id);
     const isTower = piece => piece.contents.some(unit => unit.type === 'r');
     const friendly = (view, player) => player === view.player || view.diplomacy.some(pair =>
@@ -9,9 +11,9 @@ const BotPlayers = (() => {
     const combat = piece => piece.contents.filter(unit => unit.prisonerOf == null && unit.type !== 'r');
     const pieces = view => view.board.flatMap((row, r) => row.flatMap((square, c) =>
         square.map(piece => ({ piece, square: [r, c] }))));
-    const province = (view, square) =>
-        (Math.ceil((square[0] + 1) * 4 / view.boardSize) - 1) * 4 +
-        Math.ceil((square[1] + 1) * 4 / view.boardSize) - 1;
+    const province = (view, square) => view.provinceCells
+        ? view.provinceCells[square[0] * view.boardSize + square[1]]
+        : territoryMap(view).provinceCells[square[0] * view.boardSize + square[1]];
     const provinceSquares = (view, index) => view.board.flatMap((row, r) =>
         row.flatMap((_, c) => province(view, [r, c]) === index &&
             view.biomes[r][c] !== 'mountain' ? [[r, c]] : []));
@@ -75,7 +77,7 @@ const BotPlayers = (() => {
                 .forEach(({ square }) => {
                     const range = view.biomes[square[0]][square[1]] === 'forest' ? 1 : 2;
                     getTerritoriesInRange(square, range,
-                        getTerritoryMap(view.boardSize, view.mapSeed),
+                        territoryMap(view),
                         next => !view.board[next[0]][next[1]].length)
                         .filter(({ square: next, distance }) => distance > 0 &&
                             !view.board[next[0]][next[1]].some(piece => piece.player !== view.player))
@@ -222,7 +224,7 @@ const BotPlayers = (() => {
             const [r, c] = current.square;
             if (current.first && view.board[r][c].some(piece =>
                 piece.player === view.player || isTower(piece))) continue;
-            for (const next of getTerritoryNeighbors(r, c, getTerritoryMap(view.boardSize, view.mapSeed))) {
+            for (const next of getTerritoryNeighbors(r, c, territoryMap(view))) {
                 if (next.some(value => value < 0 || value >= view.boardSize) ||
                     view.biomes[next[0]][next[1]] === 'mountain' || seen.has(key(next))) continue;
                 const sourceTower = view.board[r][c].find(isTower);

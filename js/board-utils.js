@@ -161,18 +161,25 @@ function isTowerPiece(piece) {
     return Boolean(piece && getPieceContents(piece).some(unit => getUnitType(unit) === 'r'));
 }
 
-function getProvinceIndex(r, c, boardSize) {
+function getProvinceIndex(r, c, boardSize, map = null) {
+    if (map || gameState.provinceDistribution === 'realistic') {
+        return (map || getTerritoryMap(boardSize)).provinceCells[r * boardSize + c];
+    }
+    return getLegacyProvinceIndex(r, c, boardSize);
+}
+
+function getLegacyProvinceIndex(r, c, boardSize) {
     // Invert the floor-based province boundaries used by castle placement.
     const row = Math.ceil((r + 1) * 4 / boardSize) - 1;
     const column = Math.ceil((c + 1) * 4 / boardSize) - 1;
     return row * 4 + column;
 }
 
-function getProvinceOwners(board) {
+function getProvinceOwners(board, map = null) {
     const owners = Array.from({ length: 16 }, () => new Set());
     board.forEach((row, r) => row.forEach((square, c) => {
         getSquarePieces(square).forEach(piece => {
-            if (isTowerPiece(piece)) owners[getProvinceIndex(r, c, board.length)].add(piece.player);
+            if (isTowerPiece(piece)) owners[getProvinceIndex(r, c, board.length, map)].add(piece.player);
         });
     }));
     return owners.map(players => {
@@ -192,17 +199,14 @@ function getProvinceResources(resources, province) {
     return Array.isArray(value) ? value : value ? [value] : [];
 }
 
-function getResourcePosition(resource, province, size, biomes) {
+function getResourcePosition(resource, province, size, biomes, map = null) {
     if (Number.isInteger(resource.row) && Number.isInteger(resource.column)) {
         return [resource.row, resource.column];
     }
-    const minRow = Math.floor(Math.floor(province / 4) * size / 4);
-    const minColumn = Math.floor((province % 4) * size / 4);
-    const maxRow = Math.floor((Math.floor(province / 4) + 1) * size / 4);
-    const maxColumn = Math.floor((province % 4 + 1) * size / 4);
-    for (let row = minRow; row < maxRow; row++) {
-        for (let column = minColumn; column < maxColumn; column++) {
-            if (biomes[row][column] !== 'mountain') return [row, column];
+    for (let row = 0; row < size; row++) {
+        for (let column = 0; column < size; column++) {
+            if (getProvinceIndex(row, column, size, map) === province &&
+                biomes[row][column] !== 'mountain') return [row, column];
         }
     }
     throw new Error(`No non-mountain square for resource in province ${province + 1}`);
@@ -313,14 +317,14 @@ function showResourcePopup(sites, anchor, interactive = false) {
     popup.style.top = `${top}px`;
 }
 
-function renderProvinceResource(square, r, c, resources, size, biomes = gameState.biomes, interactive = false) {
-    const province = getProvinceIndex(r, c, size);
+function renderProvinceResource(square, r, c, resources, size, biomes = gameState.biomes, interactive = false, map = null) {
+    const province = getProvinceIndex(r, c, size, map);
     let marker;
     const sites = [];
     for (const [index, resource] of getProvinceResources(resources, province).entries()) {
         const title = getProvinceResourceTooltip(resource);
         square.title += ` · ${title}`;
-        const [row, column] = getResourcePosition(resource, province, size, biomes);
+        const [row, column] = getResourcePosition(resource, province, size, biomes, map);
         if (r !== row || c !== column) continue;
         if (!marker) {
             marker = document.createElement('button');

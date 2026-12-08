@@ -100,8 +100,8 @@ function renderBattleCandidates(group, candidateResults = null, retreatedUnitIds
         const stats = [
             battleStat('♟', entry.stackSize, `Stack ${entry.stackSize} counted units · ${names}`),
             battleStat('⚔', `${entry.totalBonus > 0 ? '+' : ''}${Math.round(entry.totalBonus * 100)}%`,
-                `Total battle bonus ${Math.round(entry.totalBonus * 100)}% · equal starting odds plus own bonus minus average opposing bonus; capped shares redistributed to total 100%. Fighting sides keep 1%–99%; prisoner-only sides have 0%, unopposed fighters 100%. Raw strength ${entry.rawWeight.toFixed(2)} is separate from winner odds.`),
-            entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · +20% per extra counted unit above the strongest opponent`) : '',
+                `Total battle bonus ${Math.round(entry.totalBonus * 100)}% · equal starting odds plus own bonus minus average opposing bonus; capped shares redistributed to total 100%. Fighting sides normally keep 1%–99%; a side with counted units against only zero-count opponents gets 100%. Prisoner-only sides have 0%, unopposed fighters 100%. Raw strength ${entry.rawWeight.toFixed(2)} is separate from winner odds.`),
+            entry.sizeBonus ? battleStat('👥', `+${Math.round(entry.sizeBonus * 100)}%`, `Size advantage: +${Math.round(entry.sizeBonus * 100)}% · 1 − (smaller/larger) − 40% + ((larger − smaller − 1) × 5%); a counted army against zero counted opponents gets +100%`) : '',
             entry.experienceBonus ? battleStat('★', `+${Math.round(entry.experienceBonus * 100)}%`, `XP +${Math.round(entry.experienceBonus * 100)}% · +5% per level`) : '',
             entry.armourBonus ? battleStat('🛡', `+${Math.round(entry.armourBonus * 100)}%`, `Armour +${Math.round(entry.armourBonus * 100)}% · +5% per level`) : '',
             entry.routedPenalty ? battleStat('⚑', `-${Math.round(entry.routedPenalty * 100)}%`, `Routed strength -${Math.round(entry.routedPenalty * 100)}% · average per-unit penalty subtracted from total battle bonus; also reduces casualty strength`) : '',

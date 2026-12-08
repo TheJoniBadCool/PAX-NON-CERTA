@@ -42,11 +42,15 @@ for prefix in ("mp-",):
         "planning-time-unit": "seconds",
         "starting-army": "default",
         "starting-province-count": "1",
+        "province-distribution": "legacy",
+        "province-size-variety": "same",
     }.items():
         options = controls.selects[prefix + control]
         selected = [option for option in options if "selected" in option]
         assert len(selected) == 1 and selected[0]["value"] == expected, (prefix, control)
     assert [option["value"] for option in controls.selects[prefix + "starting-province-count"]] == ["1", "2", "3", "4", "5", "6"]
+    assert [option["value"] for option in controls.selects[prefix + "province-distribution"]] == ["legacy", "realistic"]
+    assert [option["value"] for option in controls.selects[prefix + "province-size-variety"]] == ["same", "small", "medium", "large"]
 
     for control in ("show-resources-to-others", "planning-timer-enabled"):
         assert "checked" in controls.inputs[prefix + control][0], (prefix, control)

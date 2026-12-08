@@ -21,7 +21,7 @@
             const map = getTerritoryMap(gameState.boardSize,
                 starting?.mapSeed ?? document.getElementById('custom-map-seed').value.trim());
             prepareTerritoryBoard(customSetupBoardEl, map);
-            const provinceOwners = starting ? getProvinceOwners(starting.board) : null;
+            const provinceOwners = starting ? getProvinceOwners(starting.board, map) : null;
             for (let r = 0; r < gameState.boardSize; r++) {
                 for (let c = 0; c < gameState.boardSize; c++) {
                     const square = document.createElement('div');
@@ -30,7 +30,7 @@
                         const biome = starting.biomes[r][c];
                         square.classList.add(`biome-${biome}`);
                         square.title = `${biome} · ${coordsToNotation(r, c)}`;
-                        const owner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize)];
+                        const owner = provinceOwners[getProvinceIndex(r, c, gameState.boardSize, map)];
                         if (owner) square.classList.add(`zone-p${owner}`);
                     }
                     positionTerritorySquare(square, r, c, map);
@@ -49,16 +49,16 @@
                     }
                     if (starting) {
                         renderProvinceResource(square, r, c, starting.provinceResources,
-                            gameState.boardSize, starting.biomes);
+                            gameState.boardSize, starting.biomes, false, map);
                         const marker = square.querySelector('.province-resource');
                         if (marker) marker.onclick = event => {
                             if (document.getElementById('custom-edit-tool').value !== 'piece') return;
                             event.stopPropagation();
-                            const province = getProvinceIndex(r, c, gameState.boardSize);
+                            const province = getProvinceIndex(r, c, gameState.boardSize, map);
                             const resources = getProvinceResources(starting.provinceResources,
                                 province).filter(resource => {
                                 const [row, column] = getResourcePosition(resource, province,
-                                    gameState.boardSize, starting.biomes);
+                                    gameState.boardSize, starting.biomes, map);
                                 return row === r && column === c;
                             });
                             const resource = resources.find(resource =>

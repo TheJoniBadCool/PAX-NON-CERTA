@@ -7,6 +7,8 @@ class GameState {
         this.board = [];
         this.biomes = [];
         this.mapSeed = '';
+        this.provinceDistribution = 'legacy';
+        this.provinceSizeVariety = 'same';
         this.hillHeld = [];
         this.boardSize = 12;
         this.fogSight = 'small';
